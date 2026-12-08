@@ -213,12 +213,8 @@ export default function LoginPage() {
               </div>
             )}
 
-            <div className="sb-form-row">
-              {/* Not connected yet: sign-ins always stay remembered (see project notes). */}
-              <label className="sb-remember">
-                <input type="checkbox" className="sb-checkbox" name="remember" />
-                Remember me
-              </label>
+            {/* Sign-ins stay remembered on this device until Log out, so there is no "Remember me". */}
+            <div className="sb-form-row sb-form-row--end">
               <button
                 type="button"
                 className="sb-forgot"
@@ -253,7 +249,7 @@ export default function LoginPage() {
       <div
         className="sb-login-right"
         style={{
-          backgroundImage: `url(${process.env.PUBLIC_URL}/PageUI.png)`,
+          backgroundImage: `url(${process.env.PUBLIC_URL}/PageUI.webp)`,
           backgroundPosition: "center center",
           backgroundRepeat: "no-repeat",
           backgroundSize: "cover",

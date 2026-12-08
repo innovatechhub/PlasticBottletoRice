@@ -134,13 +134,26 @@ describe("needs attention", () => {
     expect(alerts.find((a) => a.id === "bin-bin_001").title).toBe("bin_001: no sensor data");
   });
 
-  test("reports a faulty sensor and missing readings on an online bin", () => {
+  test("reports a faulty sensor, but not parts the firmware never reports", () => {
     const alerts = buildAlerts({
       ...healthy,
       system: { ...healthy.system, hardwareBins: { bin_001: { updatedAt: ago(MIN), riceDistanceCm: -1 } } },
     });
     expect(alerts.find((a) => a.id === "fault-bin_001-riceLevel").title).toBe("bin_001: rice level sensor not responding");
-    expect(alerts.map((a) => a.id)).toContain("missing-bin_001");
+    expect(alerts.map((a) => a.id)).not.toContain("missing-bin_001");
+  });
+
+  test("flags a dispense the bin never confirmed until it is refunded or marked received", () => {
+    const redeem = { id: "r1", userId: "u1", userName: "Jake Reyes", type: "redeem", status: "completed", kgDelta: -0.5, riceDeltaKg: -0.5, timestamp: ago(MIN) };
+    const notifications = [{ id: "n1", type: "dispense", transactionId: "r1", binId: "bin_001", createdAt: ago(MIN) }];
+    const flagged = buildAlerts({ ...healthy, transactions: [...healthy.transactions, redeem], notifications });
+    expect(flagged[0].id).toBe("dispense-unconfirmed");
+    expect(flagged[0].title).toBe("Jake Reyes's rice wasn't confirmed by the bin");
+
+    const refunded = buildAlerts({ ...healthy, transactions: [...healthy.transactions, { ...redeem, status: "declined" }], notifications });
+    expect(refunded.map((a) => a.id)).not.toContain("dispense-unconfirmed");
+    const received = buildAlerts({ ...healthy, transactions: [...healthy.transactions, { ...redeem, dispenseConfirmed: true }], notifications });
+    expect(received.map((a) => a.id)).not.toContain("dispense-unconfirmed");
   });
 
   test("reports counters that disagree with the log", () => {

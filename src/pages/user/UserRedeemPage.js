@@ -5,7 +5,8 @@ import { useData } from "../../app/DataContext";
 import Sheet from "../../components/Sheet";
 import { realtimeDb } from "../../services/firebaseClient";
 import { writeRiceCommand } from "../../services/cloudSync";
-import { formatBinName, formatKg } from "../../utils/format";
+import { formatBinName, formatDateTime, formatKg } from "../../utils/format";
+import { HELP_CONTACT } from "../../utils/help";
 import { MIN_REDEEM_KG, REDEEM_OPTIONS_KG } from "../../utils/redeem";
 
 // The bin checks for rice commands about every 5 s and opens the gate for up to 20 s.
@@ -43,6 +44,9 @@ export default function UserRedeemPage() {
   const [error, setError] = useState("");
   const [redeemedKg, setRedeemedKg] = useState(0);
   const [failure, setFailure] = useState("");
+  // The recorded redemption, so a failed dispense can be traced and refunded.
+  const [receipt, setReceipt] = useState(null); // { transactionId, binId, at }
+  const reportedRef = useRef("");
 
   const submittingRef = useRef(false);
   const unsubscribeRef = useRef(null);
@@ -59,6 +63,14 @@ export default function UserRedeemPage() {
   const selected = options.find((option) => option.kg === amountKg);
   const canRedeem = Boolean(selected && !selected.reason && selectedBinId);
   const message = unavailableMessage(balanceKg, riceStockKg);
+  // When something can be redeemed, say what is still missing instead of a silent grey button.
+  const nextStep = message
+    ? ""
+    : !selectedBinId && availableBins.length > 1
+      ? "Choose a pickup bin"
+      : !selected
+        ? "Choose an amount"
+        : "";
   const binLabel = (binId) => formatBinName(binId, system.bins?.[binId]);
 
   useEffect(() => {
@@ -85,6 +97,17 @@ export default function UserRedeemPage() {
     document.body.classList.add("portal-modal-lock");
     return () => document.body.classList.remove("portal-modal-lock");
   }, [showingResult]);
+
+  // Tell the admins once when a recorded redemption isn't confirmed by the bin.
+  useEffect(() => {
+    if (step !== "failed" || !receipt || reportedRef.current === receipt.transactionId) return;
+    reportedRef.current = receipt.transactionId;
+    actions.reportUnconfirmedDispense?.({
+      transactionId: receipt.transactionId,
+      binId: receipt.binId,
+      reason: failure,
+    });
+  }, [step, receipt, failure, actions]);
 
   useEffect(() => {
     if (step !== "dispensing") return undefined;
@@ -139,6 +162,7 @@ export default function UserRedeemPage() {
       return;
     }
     setRedeemedKg(result.riceKg);
+    setReceipt({ transactionId: result.transactionId, binId: selectedBinId, at: new Date().toISOString() });
 
     if (!realtimeDb) {
       setStep("done");
@@ -166,6 +190,7 @@ export default function UserRedeemPage() {
     setRedeemedKg(0);
     setFailure("");
     setError("");
+    setReceipt(null);
     setStep("choose");
   };
 
@@ -261,15 +286,16 @@ export default function UserRedeemPage() {
           ) : null}
 
           <div className="eco-action-bar">
-            {message ? (
-              <p id="redeem-status" className="eco-status">
-                {message}
+            {message || nextStep ? (
+              <p id="redeem-status" className="eco-status" aria-live="polite">
+                {message || nextStep}
               </p>
             ) : null}
             <button
               type="button"
               className="eco-btn eco-btn--primary eco-btn--block"
               disabled={!canRedeem}
+              aria-describedby={message || nextStep ? "redeem-status" : undefined}
               onClick={() => setStep("confirm")}
             >
               Redeem
@@ -354,9 +380,32 @@ export default function UserRedeemPage() {
             Rice not confirmed
           </h2>
           <p className="eco-status">
-            {failure} {formatKg(redeemedKg)} was taken from your balance. If no rice came out,
-            ask your barangay admin.
+            {failure} {formatKg(redeemedKg)} was taken from your balance. We've told your barangay
+            admin. If no rice came out, they'll refund it to your balance.
           </p>
+          {receipt ? (
+            <dl className="eco-confirm eco-receipt" aria-label="Reference">
+              <div>
+                <dt>Rice</dt>
+                <dd>{formatKg(redeemedKg)}</dd>
+              </div>
+              <div>
+                <dt>Bin</dt>
+                <dd>{binLabel(receipt.binId)}</dd>
+              </div>
+              <div>
+                <dt>Time</dt>
+                <dd>{formatDateTime(receipt.at)}</dd>
+              </div>
+              {receipt.transactionId ? (
+                <div>
+                  <dt>Reference</dt>
+                  <dd>{String(receipt.transactionId).slice(-6).toUpperCase()}</dd>
+                </div>
+              ) : null}
+            </dl>
+          ) : null}
+          {HELP_CONTACT ? <p className="eco-status">Need help now? {HELP_CONTACT}</p> : null}
           <div className="eco-action-bar">
             <button type="button" className="eco-btn eco-btn--primary eco-btn--block" onClick={startOver}>
               Close

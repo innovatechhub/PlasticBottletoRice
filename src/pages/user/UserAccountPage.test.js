@@ -107,14 +107,17 @@ test("shows the QR code and Help on the page on wide screens", () => {
   expect(screen.queryByRole("button", { name: "Help" })).not.toBeInTheDocument();
 });
 
-test("opens Help with the three questions and closes with Close", () => {
+test("opens Help with answers to the common questions and closes with Close", () => {
   setup();
   fireEvent.click(screen.getByRole("button", { name: "Help" }));
   const dialog = screen.getByRole("dialog", { name: "Help" });
   expect(within(dialog).getAllByRole("term").map((dt) => dt.textContent)).toEqual([
     "How do I earn rice?",
+    "When can I redeem?",
+    "My rice didn't come out. What now?",
     "Why is rice out of stock?",
-    "What if the bin isn't working?",
+    "What is my QR code for?",
+    "How do I change my details or password?",
   ]);
   fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();

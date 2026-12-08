@@ -1,27 +1,25 @@
-import { useMemo } from "react";
+import { useState } from "react";
+import { Link } from "react-router-dom";
+import { PackageCheck, PackagePlus } from "lucide-react";
 import { useData } from "../../app/DataContext";
-import { AdminSection, EmptyRow, LastSeen, LoadErrorNotice, StatusBadge } from "../../components/admin/AdminUI";
+import { AdminSection, LoadErrorNotice, StatusBadge } from "../../components/admin/AdminUI";
+import ConfirmDialog from "../../components/admin/ConfirmDialog";
 import { LOW_RICE_KG, STORAGE_WARNING_RATIO } from "../../admin/alerts";
-import { BIN_STATES, getBinStatus, levelReading } from "../../admin/binStatus";
-import useNow from "../../admin/useNow";
 import { formatKg } from "../../utils/format";
 
-function SensorLevel({ reading }) {
-  if (!reading.available) return <span className="adm-muted">No data</span>;
-  return (
-    <span className="adm-level">
-      <span className="adm-meter adm-meter--inline" aria-hidden="true">
-        <span style={{ width: `${reading.percent}%` }} />
-      </span>
-      {reading.label}{" "}
-      {reading.live ? <StatusBadge tone="good">Live</StatusBadge> : <span className="adm-tag">Last known</span>}
-    </span>
-  );
-}
+const MAX_RESTOCK_KG = 1000;
 
 export default function AdminStoragePage() {
-  const { system, syncErrors } = useData();
-  const now = useNow(15000);
+  const { system, actions, syncErrors } = useData();
+
+  const [restockOpen, setRestockOpen] = useState(false);
+  const [restockKg, setRestockKg] = useState("");
+  const [restocking, setRestocking] = useState(false);
+  const [restockError, setRestockError] = useState("");
+  const [confirmEmpty, setConfirmEmpty] = useState(false);
+  const [emptying, setEmptying] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
 
   const rice = Number(system.riceStock) || 0;
   const capacity = Number(system.maxBottleCapacity) || 0;
@@ -42,16 +40,59 @@ export default function AdminStoragePage() {
         ? { tone: "warning", label: "Nearly full" }
         : { tone: "good", label: "Has room" };
 
-  const readings = system.hardwareBins || {};
-  const binIds = useMemo(
-    () =>
-      [...new Set([...Object.keys(system.bins || {}), ...Object.keys(system.hardwareBins || {})])].sort(),
-    [system.bins, system.hardwareBins]
-  );
+  const handleRestock = async (event) => {
+    event.preventDefault();
+    if (restocking) return;
+    const amount = Number(restockKg);
+    setRestockError("");
+    setNotice("");
+    if (!(amount > 0)) {
+      setRestockError("Enter how many kilograms of rice you added.");
+      return;
+    }
+    if (amount > MAX_RESTOCK_KG) {
+      setRestockError(`That's more than ${MAX_RESTOCK_KG} kg in one go. Check the amount.`);
+      return;
+    }
+    setRestocking(true);
+    const result = await actions.restockRice(amount);
+    setRestocking(false);
+    if (!result.ok) {
+      setRestockError(result.error);
+      return;
+    }
+    setNotice(`Added ${formatKg(amount)} of rice. Stock is now ${formatKg(rice + amount)}. It's recorded in the log.`);
+    setRestockKg("");
+    setRestockOpen(false);
+  };
+
+  const handleEmptied = async () => {
+    setEmptying(true);
+    setError("");
+    setNotice("");
+    const result = await actions.clearBottleStorage();
+    setEmptying(false);
+    setConfirmEmpty(false);
+    if (!result.ok) {
+      setError(result.error);
+      return;
+    }
+    setNotice("Bottle count reset to 0. It's recorded in the log.");
+  };
 
   return (
     <div className="adm-page">
       <LoadErrorNotice errors={syncErrors} sources={["bin_status"]} />
+      {notice ? (
+        <div className="adm-notice adm-notice--good" role="status">
+          {notice}
+        </div>
+      ) : null}
+      {error ? (
+        <div className="adm-notice adm-notice--critical" role="alert">
+          {error}
+        </div>
+      ) : null}
 
       <div className="adm-two-col">
         <AdminSection title="Rice stock" description="Recorded amount for all bins. Goes down with each redemption.">
@@ -60,9 +101,66 @@ export default function AdminStoragePage() {
             {rice > 0 ? <StatusBadge tone={riceState.tone}>{riceState.label}</StatusBadge> : null}
             <p className="adm-muted">{riceState.note}</p>
           </div>
-          <p className="adm-muted adm-small">
-            Not measured by a sensor. Restocks can't be recorded from the app yet.
-          </p>
+
+          {restockOpen ? (
+            <form className="adm-form adm-form--inset" onSubmit={handleRestock} aria-label="Record restock">
+              <label className="adm-field">
+                <span>Rice added (kg)</span>
+                <input
+                  className="adm-input adm-input--narrow"
+                  type="number"
+                  inputMode="decimal"
+                  min="0.1"
+                  step="0.1"
+                  max={MAX_RESTOCK_KG}
+                  value={restockKg}
+                  onChange={(event) => setRestockKg(event.target.value)}
+                  required
+                />
+              </label>
+              {Number(restockKg) > 0 ? (
+                <p className="adm-muted" aria-live="polite">
+                  Stock goes from {formatKg(rice)} to {formatKg(rice + Number(restockKg))}.
+                </p>
+              ) : null}
+              {restockError ? (
+                <p className="adm-error" role="alert">
+                  {restockError}
+                </p>
+              ) : null}
+              <div className="adm-form__actions">
+                <button type="submit" className="adm-btn adm-btn--primary" disabled={restocking}>
+                  {restocking ? "Saving…" : "Add to stock"}
+                </button>
+                <button
+                  type="button"
+                  className="adm-btn adm-btn--secondary"
+                  onClick={() => {
+                    setRestockOpen(false);
+                    setRestockKg("");
+                    setRestockError("");
+                  }}
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
+          ) : (
+            <div className="adm-form__actions">
+              <button
+                type="button"
+                className="adm-btn adm-btn--primary"
+                onClick={() => {
+                  setNotice("");
+                  setRestockOpen(true);
+                }}
+              >
+                <PackagePlus />
+                Record restock
+              </button>
+            </div>
+          )}
+          <p className="adm-muted adm-small">Not measured by a sensor. Record each delivery here.</p>
         </AdminSection>
 
         <AdminSection
@@ -78,59 +176,39 @@ export default function AdminStoragePage() {
             </div>
             <StatusBadge tone={storageState.tone}>{storageState.label}</StatusBadge>
           </div>
-          <p className="adm-muted adm-small">
-            Emptying the bottle bin can't be recorded from the app yet, so this count only goes up.
-          </p>
+          <div className="adm-form__actions">
+            <button
+              type="button"
+              className="adm-btn adm-btn--secondary"
+              onClick={() => setConfirmEmpty(true)}
+              disabled={stored === 0}
+            >
+              <PackageCheck />
+              Mark bottles collected
+            </button>
+          </div>
+          <p className="adm-muted adm-small">Use this after the bottles are taken out of the bins.</p>
         </AdminSection>
       </div>
 
-      <AdminSection
-        title="Sensor readings"
-        description="Measured by each bin's level sensors. Shown as Live only while the bin is online."
-      >
-        <div className="adm-table-wrap">
-          <table className="adm-table">
-            <thead>
-              <tr>
-                <th scope="col">Bin</th>
-                <th scope="col">Status</th>
-                <th scope="col">Rice hopper</th>
-                <th scope="col">Bottle bin</th>
-                <th scope="col">Last seen</th>
-              </tr>
-            </thead>
-            <tbody>
-              {binIds.length === 0 ? (
-                <EmptyRow colSpan={5}>No bins yet.</EmptyRow>
-              ) : (
-                binIds.map((id) => {
-                  const status = getBinStatus(readings[id], now);
-                  const meta = BIN_STATES[status.state];
-                  return (
-                    <tr key={id}>
-                      <td>
-                        <strong>{id}</strong>
-                      </td>
-                      <td>
-                        <StatusBadge tone={meta.tone}>{meta.label}</StatusBadge>
-                      </td>
-                      <td>
-                        <SensorLevel reading={levelReading(readings[id], "riceLevelPercent", status)} />
-                      </td>
-                      <td>
-                        <SensorLevel reading={levelReading(readings[id], "bottleLevelPercent", status)} />
-                      </td>
-                      <td>
-                        <LastSeen value={status.lastSeen} now={now} />
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-      </AdminSection>
+      <p className="adm-muted">
+        Each bin's own fill sensors are on the <Link className="adm-link" to="/admin/hardware">Hardware</Link> page.
+      </p>
+
+      {confirmEmpty ? (
+        <ConfirmDialog
+          title="Reset the bottle count to 0?"
+          confirmLabel={emptying ? "Resetting…" : "Reset to 0"}
+          busy={emptying}
+          onConfirm={handleEmptied}
+          onCancel={() => setConfirmEmpty(false)}
+        >
+          <p>
+            Do this once the {stored} stored bottles have been collected. Residents' balances and
+            lifetime totals don't change.
+          </p>
+        </ConfirmDialog>
+      ) : null}
     </div>
   );
 }

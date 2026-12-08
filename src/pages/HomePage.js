@@ -26,7 +26,7 @@ export default function HomePage() {
         </div>
         <img
           className="pub-hero__image"
-          src={`${process.env.PUBLIC_URL}/PageUI.png`}
+          src={`${process.env.PUBLIC_URL}/PageUI.webp`}
           alt="A hand putting a plastic bottle into a recycling bin"
           width="1189"
           height="670"

@@ -1,7 +1,11 @@
 import { useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import { Check, Download, Search, Undo2, X } from "lucide-react";
 import { useData } from "../../app/DataContext";
 import Pagination from "../../components/Pagination";
 import { AdminSection, EmptyRow, LoadErrorNotice, StatusBadge, TypeBadge } from "../../components/admin/AdminUI";
+import ConfirmDialog from "../../components/admin/ConfirmDialog";
+import { unconfirmedDispenses } from "../../admin/alerts";
 import { downloadCsv, toCsv } from "../../admin/csv";
 import { formatDateTime, formatKg, formatKgChange, toDate } from "../../utils/format";
 
@@ -11,8 +15,10 @@ const TYPES = [
   { value: "all", label: "All" },
   { value: "bottle", label: "Bottles" },
   { value: "redeem", label: "Redemptions" },
+  { value: "adjust", label: "Adjustments" },
   { value: "system", label: "System" },
 ];
+const TYPE_VALUES = new Set(TYPES.map((type) => type.value));
 
 // Bottle entries name the bin in their text ("… via bin_001 …"); transactions have no bin field.
 const binFromDetails = (details) => {
@@ -27,18 +33,30 @@ function shortDetails(tx) {
     const bin = binFromDetails(tx.details);
     return `${count} bottle${count === 1 ? "" : "s"}${bin ? ` at ${bin}` : ""}`;
   }
-  if (tx.type === "redeem") return "";
+  if (tx.type === "redeem") return tx.declineReason ? `Refunded: ${tx.declineReason}` : "";
   return tx.details || "";
 }
 
 const startOfDay = (value) => (value ? new Date(`${value}T00:00:00`).getTime() : null);
 const endOfDay = (value) => (value ? new Date(`${value}T23:59:59.999`).getTime() : null);
 
+const emptyFilters = { type: "all", search: "", from: "", to: "", barangay: "" };
+
 export default function AdminLogsPage() {
-  const { transactions, users, actions, syncErrors } = useData();
-  const [filters, setFilters] = useState({ type: "all", search: "", from: "", to: "", barangay: "" });
+  const { transactions, users, notifications = [], actions, syncErrors } = useData();
+  const [searchParams] = useSearchParams();
+  // Links from notifications and alerts arrive with ?type= and ?q=.
+  const [filters, setFilters] = useState(() => ({
+    ...emptyFilters,
+    type: TYPE_VALUES.has(searchParams.get("type")) ? searchParams.get("type") : "all",
+    search: searchParams.get("q") || "",
+  }));
+  const [status, setStatus] = useState("");
   const [error, setError] = useState("");
   const [page, setPage] = useState(1);
+  const [pending, setPending] = useState(null); // { kind: "refund" | "received", tx }
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
 
   const barangayByUserId = useMemo(() => {
     const map = new Map();
@@ -51,16 +69,33 @@ export default function AdminLogsPage() {
     [users]
   );
 
-  // Unchanged: same action and confirmation as before, pending the owner's decision.
-  const handleDecline = (transactionId) => {
+  // Redemptions the bin never confirmed, keyed by transaction id.
+  const unconfirmed = useMemo(
+    () => new Map(unconfirmedDispenses({ transactions, notifications }).map((item) => [item.tx.id, item])),
+    [transactions, notifications]
+  );
+
+  const runAction = async () => {
+    const { kind, tx } = pending;
+    setBusy(true);
     setError("");
-    if (!window.confirm("Decline this redemption and refund the household?")) {
-      return;
-    }
-    const result = actions.declineRedemption(transactionId);
+    setStatus("");
+    const result =
+      kind === "refund"
+        ? await actions.declineRedemption(tx.id, reason)
+        : await actions.confirmDispense(tx.id);
+    setBusy(false);
+    setPending(null);
+    setReason("");
     if (!result.ok) {
       setError(result.error);
+      return;
     }
+    setStatus(
+      kind === "refund"
+        ? `Refunded ${formatKg(Math.abs(tx.riceDeltaKg))} to ${tx.userName}. They'll see it in their history.`
+        : `Marked ${tx.userName}'s rice as received. No refund was made.`
+    );
   };
 
   const matchesNonType = useMemo(() => {
@@ -83,7 +118,7 @@ export default function AdminLogsPage() {
   }, [filters.search, filters.from, filters.to, filters.barangay, barangayByUserId]);
 
   const counts = useMemo(() => {
-    const result = { all: 0, bottle: 0, redeem: 0, system: 0 };
+    const result = { all: 0, bottle: 0, redeem: 0, adjust: 0, system: 0 };
     transactions.forEach((tx) => {
       if (!matchesNonType(tx)) return;
       result.all += 1;
@@ -118,7 +153,7 @@ export default function AdminLogsPage() {
         { label: "Bottles", value: (tx) => (tx.type === "bottle" ? tx.bottleDelta ?? tx.amount : "") },
         { label: "Balance change (kg)", value: (tx) => (tx.type === "system" ? "" : Number(tx.kgDelta).toFixed(3)) },
         { label: "Rice (kg)", value: (tx) => (tx.type === "redeem" ? Math.abs(Number(tx.riceDeltaKg)).toFixed(3) : "") },
-        { label: "Details", value: (tx) => tx.details },
+        { label: "Details", value: (tx) => tx.declineReason || tx.details },
       ],
       filtered
     );
@@ -126,9 +161,15 @@ export default function AdminLogsPage() {
     downloadCsv(`ecorice-logs-${stamp}.csv`, csv);
   };
 
+
   return (
     <div className="adm-page">
       <LoadErrorNotice errors={syncErrors} sources={["transactions", "users"]} />
+      {status ? (
+        <div className="adm-notice adm-notice--good" role="status">
+          {status}
+        </div>
+      ) : null}
       {error ? (
         <div className="adm-notice adm-notice--critical" role="alert">
           {error}
@@ -137,7 +178,7 @@ export default function AdminLogsPage() {
 
       <AdminSection
         title="Transaction log"
-        description="Every bottle save, redemption and system change."
+        description="Every bottle save, redemption, balance adjustment and system change."
         actions={
           <button
             type="button"
@@ -145,6 +186,7 @@ export default function AdminLogsPage() {
             onClick={exportCsv}
             disabled={filtered.length === 0}
           >
+            <Download />
             Export CSV ({filtered.length})
           </button>
         }
@@ -167,13 +209,16 @@ export default function AdminLogsPage() {
         <div className="adm-filters" role="search" aria-label="Filter logs">
           <label className="adm-field adm-field--grow">
             <span>Search</span>
-            <input
-              type="search"
-              className="adm-input"
-              value={filters.search}
-              onChange={(e) => setFilter("search", e.target.value)}
-              placeholder="Resident or details"
-            />
+            <span className="adm-search">
+              <Search />
+              <input
+                type="search"
+                className="adm-input"
+                value={filters.search}
+                onChange={(e) => setFilter("search", e.target.value)}
+                placeholder="Resident or details"
+              />
+            </span>
           </label>
           <label className="adm-field">
             <span>From</span>
@@ -200,17 +245,18 @@ export default function AdminLogsPage() {
               type="button"
               className="adm-btn adm-btn--link adm-filters__clear"
               onClick={() => {
-                setFilters({ type: "all", search: "", from: "", to: "", barangay: "" });
+                setFilters(emptyFilters);
                 setPage(1);
               }}
             >
+              <X />
               Clear filters
             </button>
           ) : null}
         </div>
 
         <div className="adm-table-wrap">
-          <table className="adm-table">
+          <table className="adm-table adm-table--stack">
             <thead>
               <tr>
                 <th scope="col">Date</th>
@@ -220,7 +266,6 @@ export default function AdminLogsPage() {
                 <th scope="col">Details</th>
                 <th scope="col" className="adm-num">Balance change</th>
                 <th scope="col" className="adm-num">Rice</th>
-                <th scope="col">Status</th>
                 <th scope="col">
                   <span className="adm-sr-only">Action</span>
                 </th>
@@ -228,42 +273,61 @@ export default function AdminLogsPage() {
             </thead>
             <tbody>
               {filtered.length === 0 ? (
-                <EmptyRow colSpan={9}>
+                <EmptyRow colSpan={8}>
                   {transactions.length === 0 ? "No activity yet." : "No logs match these filters."}
                 </EmptyRow>
               ) : (
                 paged.map((tx) => {
                   const barangay = barangayByUserId.get(tx.userId);
+                  const needsDecision = tx.type === "redeem" && tx.status !== "declined" && unconfirmed.has(tx.id);
                   return (
-                    <tr key={tx.id}>
-                      <td className="adm-nowrap">{formatDateTime(tx.timestamp)}</td>
-                      <td>{tx.userName}</td>
-                      <td>{tx.type === "system" ? "—" : barangay || <span className="adm-muted">Missing</span>}</td>
-                      <td>
-                        <TypeBadge tx={tx} />
+                    <tr key={tx.id} className={needsDecision ? "is-flagged" : undefined}>
+                      <td className="adm-nowrap" data-label="Date">
+                        {formatDateTime(tx.timestamp)}
                       </td>
-                      <td className="adm-details-cell">{shortDetails(tx) || "—"}</td>
-                      <td className="adm-num">{tx.type === "system" ? "—" : formatKgChange(tx.kgDelta)}</td>
-                      <td className="adm-num">{tx.type === "redeem" ? formatKg(Math.abs(tx.riceDeltaKg)) : "—"}</td>
-                      <td>
-                        {tx.type === "redeem" ? (
-                          <StatusBadge tone={tx.status === "declined" ? "neutral" : "good"}>
-                            {tx.status === "declined" ? "Declined" : "Completed"}
-                          </StatusBadge>
-                        ) : (
-                          "—"
-                        )}
+                      <td className="adm-table__lead">{tx.userName}</td>
+                      <td data-label="Barangay">
+                        {tx.type === "system" ? "—" : barangay || <span className="adm-muted">Missing</span>}
                       </td>
-                      <td>
+                      <td data-label="Type">
+                        <span className="adm-badges">
+                          <TypeBadge tx={tx} />
+                          {needsDecision ? <StatusBadge tone="warning">Not confirmed by bin</StatusBadge> : null}
+                        </span>
+                      </td>
+                      <td data-label="Details" className="adm-details-cell">
+                        {shortDetails(tx) || "—"}
+                      </td>
+                      <td data-label="Balance change" className="adm-num">
+                        {tx.type === "system" ? "—" : formatKgChange(tx.kgDelta)}
+                      </td>
+                      <td data-label="Rice" className="adm-num">
+                        {tx.type === "redeem" ? formatKg(Math.abs(tx.riceDeltaKg)) : "—"}
+                      </td>
+                      <td className="adm-table__actions">
                         {tx.type === "redeem" && tx.status !== "declined" ? (
-                          <button
-                            type="button"
-                            className="adm-btn adm-btn--danger-outline adm-btn--small"
-                            aria-label={`Decline redemption by ${tx.userName} on ${formatDateTime(tx.timestamp)}`}
-                            onClick={() => handleDecline(tx.id)}
-                          >
-                            Decline
-                          </button>
+                          <div className="adm-row-actions">
+                            {needsDecision ? (
+                              <button
+                                type="button"
+                                className="adm-btn adm-btn--secondary adm-btn--small"
+                                aria-label={`Rice received by ${tx.userName} on ${formatDateTime(tx.timestamp)}`}
+                                onClick={() => setPending({ kind: "received", tx })}
+                              >
+                                <Check />
+                                Rice received
+                              </button>
+                            ) : null}
+                            <button
+                              type="button"
+                              className="adm-btn adm-btn--danger-outline adm-btn--small"
+                              aria-label={`Refund redemption by ${tx.userName} on ${formatDateTime(tx.timestamp)}`}
+                              onClick={() => setPending({ kind: "refund", tx })}
+                            >
+                              <Undo2 />
+                              Refund
+                            </button>
+                          </div>
                         ) : null}
                       </td>
                     </tr>
@@ -284,6 +348,49 @@ export default function AdminLogsPage() {
           />
         )}
       </AdminSection>
+
+      {pending?.kind === "refund" ? (
+        <ConfirmDialog
+          title={`Refund ${pending.tx.userName}'s ${formatKg(Math.abs(pending.tx.riceDeltaKg))}?`}
+          confirmLabel={busy ? "Refunding…" : "Refund to balance"}
+          danger
+          busy={busy}
+          onConfirm={runAction}
+          onCancel={() => {
+            setPending(null);
+            setReason("");
+          }}
+        >
+          <p>
+            {formatKg(Math.abs(pending.tx.kgDelta))} goes back to their balance and the rice goes back into
+            stock. Do this when no rice came out of the bin.
+          </p>
+          <label className="adm-field">
+            <span>Reason (optional, the resident sees it)</span>
+            <input
+              className="adm-input"
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder="e.g. The bin jammed and no rice came out"
+            />
+          </label>
+        </ConfirmDialog>
+      ) : null}
+
+      {pending?.kind === "received" ? (
+        <ConfirmDialog
+          title={`Did ${pending.tx.userName} get their rice?`}
+          confirmLabel={busy ? "Saving…" : "Yes, rice received"}
+          busy={busy}
+          onConfirm={runAction}
+          onCancel={() => setPending(null)}
+        >
+          <p>
+            The bin didn't confirm this {formatKg(Math.abs(pending.tx.riceDeltaKg))} dispense. Mark it as received
+            only after checking with the resident. Nothing is refunded.
+          </p>
+        </ConfirmDialog>
+      ) : null}
     </div>
   );
 }

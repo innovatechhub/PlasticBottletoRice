@@ -6,6 +6,7 @@ import AppLayout from "./components/Layout";
 import LoadingScreen from "./components/LoadingScreen";
 import "./App.css";
 import "./resident.css";
+import "./admin.css";
 import AdminDashboardPage from "./pages/admin/AdminDashboardPage";
 import AdminHardwarePage from "./pages/admin/AdminHardwarePage";
 import AdminLogsPage from "./pages/admin/AdminLogsPage";

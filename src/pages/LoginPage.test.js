@@ -141,7 +141,6 @@ test("tab order follows the form", () => {
     username(),
     password(),
     screen.getByRole("button", { name: "Show password" }),
-    screen.getByRole("checkbox", { name: "Remember me" }),
     screen.getByRole("button", { name: "Forgot password?" }),
     signIn(),
   ];

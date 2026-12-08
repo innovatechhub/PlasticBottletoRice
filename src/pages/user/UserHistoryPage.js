@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import { useAuth } from "../../app/AuthContext";
 import { useData } from "../../app/DataContext";
 import ActivityList from "../../components/ActivityList";
@@ -8,8 +9,8 @@ const PAGE_SIZE = 10;
 
 const FILTERS = [
   { label: "All", matches: () => true },
-  { label: "Bottles", matches: (item) => item.type === "bottle" },
-  { label: "Rice", matches: (item) => item.type === "redeem" },
+  { label: "Bottles", matches: (item) => item.type === "bottle", empty: "No bottles saved yet." },
+  { label: "Rice", matches: (item) => item.type === "redeem", empty: "No rice redeemed yet." },
 ];
 
 function RiceBowlIcon() {
@@ -70,7 +71,17 @@ export default function UserHistoryPage() {
       {rows.length === 0 ? (
         <div className="eco-empty">
           <RiceBowlIcon />
-          <p>No activity yet.</p>
+          {filter === FILTERS[0] ? (
+            <>
+              <p>No activity yet.</p>
+              <p className="eco-status">Insert bottles at a bin and they show up here.</p>
+              <Link className="eco-btn eco-btn--primary eco-empty__action" to="/user/home">
+                Go to Home
+              </Link>
+            </>
+          ) : (
+            <p>{filter.empty}</p>
+          )}
         </div>
       ) : (
         <div className="eco-history__list">

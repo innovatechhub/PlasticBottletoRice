@@ -121,6 +121,8 @@ const normalizeState = (candidateState) => {
         details: transaction.details || "",
         status: transaction.status || "completed",
         timestamp: transaction.timestamp || now(),
+        ...(transaction.declineReason ? { declineReason: String(transaction.declineReason) } : {}),
+        ...(transaction.dispenseConfirmed ? { dispenseConfirmed: true } : {}),
       }))
     : base.transactions;
   const lifetimeStats = buildLifetimeStats(transactions);
@@ -243,8 +245,11 @@ const appendNotification = ({
   targetRole = "all",
   userId = null,
   type = "info",
+  // Extra fields that link the notification to a record, e.g. { transactionId, binId }.
+  links = {},
 }) => {
   const notification = {
+    ...links,
     id: createId("notif"),
     title,
     message,
@@ -367,7 +372,7 @@ export const dataStore = {
 
     state.users.push(user);
     appendNotification({
-      title: "New Household Added",
+      title: "Resident Added",
       message: `${name} was added by admin.`,
       targetRole: "admin",
       type: "info",
@@ -447,8 +452,8 @@ export const dataStore = {
 
     state.users = state.users.filter((item) => item.id !== userId);
     appendNotification({
-      title: "Household Removed",
-      message: `${user.name} account was deleted.`,
+      title: "Resident Removed",
+      message: `${user.name}'s account was deleted.`,
       targetRole: "admin",
       type: "warning",
     });
@@ -630,7 +635,7 @@ export const dataStore = {
     return { ok: true };
   },
 
-  addBin(binId, userId = "", userName = "") {
+  addBin(binId, userId = "", userName = "", location = "") {
     const trimmedBinId = String(binId || "").trim();
     if (!trimmedBinId) {
       return { ok: false, error: "Bin ID is required." };
@@ -638,7 +643,7 @@ export const dataStore = {
 
     if (!state.system.bins) state.system.bins = {};
     if (state.system.bins[trimmedBinId]) {
-      return { ok: false, error: "Bin ID already exists." };
+      return { ok: false, error: `A bin called ${trimmedBinId} already exists.` };
     }
 
     let assignedUserId = "";
@@ -646,13 +651,57 @@ export const dataStore = {
     if (userId) {
       const user = getUserById(userId);
       if (!user) {
-        return { ok: false, error: "Selected household was not found." };
+        return { ok: false, error: "The selected resident was not found." };
       }
       assignedUserId = user.id;
       assignedUserName = userName || user.name;
     }
 
-    state.system.bins[trimmedBinId] = { assignedUserId, assignedUserName };
+    const place = String(location || "").trim();
+    state.system.bins[trimmedBinId] = {
+      assignedUserId,
+      assignedUserName,
+      ...(place ? { location: place } : {}),
+    };
+    emit();
+    return { ok: true };
+  },
+
+  // Location and assigned resident of an existing bin. Its ID never changes.
+  updateBin(binId, { location = "", userId = "" } = {}) {
+    const bin = state.system.bins?.[binId];
+    if (!bin) {
+      return { ok: false, error: "That bin no longer exists." };
+    }
+    let assignedUserId = "";
+    let assignedUserName = "Unassigned";
+    if (userId) {
+      const user = getUserById(userId);
+      if (!user) {
+        return { ok: false, error: "The selected resident was not found." };
+      }
+      assignedUserId = user.id;
+      assignedUserName = user.name;
+    }
+    const place = String(location || "").trim();
+    const { location: _oldLocation, ...rest } = bin;
+    state.system.bins[binId] = {
+      ...rest,
+      assignedUserId,
+      assignedUserName,
+      ...(place ? { location: place } : {}),
+    };
+    emit();
+    return { ok: true };
+  },
+
+  // Unregisters a bin so residents can no longer pick it. Its history stays in the log.
+  removeBin(binId) {
+    if (!state.system.bins?.[binId]) {
+      return { ok: false, error: "That bin no longer exists." };
+    }
+    const { [binId]: _removed, ...rest } = state.system.bins;
+    state.system.bins = rest;
     emit();
     return { ok: true };
   },
@@ -707,7 +756,7 @@ export const dataStore = {
       roundToThree(state.system.riceStock - riceKg)
     );
 
-    appendTransaction({
+    const transaction = appendTransaction({
       userId: user.id,
       userName: user.name,
       type: "redeem",
@@ -738,10 +787,86 @@ export const dataStore = {
     return {
       ok: true,
       riceKg,
+      transactionId: transaction.id,
     };
   },
 
-  declineRedemption(transactionId) {
+  // A resident's app tells the admins that the bin never confirmed a dispense.
+  // Residents can't change transactions, so this is a notification that points at it.
+  reportUnconfirmedDispense({ transactionId, binId, reason = "" }) {
+    const transaction = state.transactions.find((item) => item.id === transactionId);
+    if (!transaction) {
+      return { ok: false, error: "Transaction not found." };
+    }
+    const riceKg = Math.abs(toNumber(transaction.riceDeltaKg, 0));
+    appendNotification({
+      title: "Rice Not Confirmed",
+      message: `${transaction.userName}'s ${riceKg} kg at ${binId} was not confirmed by the bin.${
+        reason ? ` ${reason}` : ""
+      } Refund it in Logs if no rice came out.`,
+      targetRole: "admin",
+      type: "dispense",
+      links: { transactionId, binId, residentName: transaction.userName },
+    });
+    emit();
+    return { ok: true };
+  },
+
+  // The admin checked with the resident: the rice did come out, so no refund is due.
+  confirmDispense(transactionId) {
+    const transaction = state.transactions.find((item) => item.id === transactionId);
+    if (!transaction || transaction.type !== "redeem") {
+      return { ok: false, error: "Transaction not found." };
+    }
+    transaction.dispenseConfirmed = true;
+    emit();
+    return { ok: true };
+  },
+
+  // Changes a resident's balance and records why in the log, so the balance and the
+  // log keep agreeing. With applyToBalance false, only the log entry is added: used
+  // to record an earlier hand edit that the log never saw.
+  adjustBalance(userId, { deltaKg, reason, applyToBalance = true }) {
+    const user = getUserById(userId);
+    if (!user || user.role !== "user") {
+      return { ok: false, error: "Resident not found." };
+    }
+    const delta = roundToThree(toNumber(deltaKg, 0));
+    const why = String(reason || "").trim();
+    if (delta === 0) {
+      return { ok: false, error: "Enter an amount other than zero." };
+    }
+    if (!why) {
+      return { ok: false, error: "Add a reason. Residents see it in their history." };
+    }
+    if (applyToBalance && user.weightKg + delta < 0) {
+      return {
+        ok: false,
+        error: `The balance can't go below zero. The most you can remove is ${user.weightKg} kg.`,
+      };
+    }
+    if (applyToBalance) {
+      user.weightKg = roundToThree(user.weightKg + delta);
+    }
+    appendTransaction({
+      userId: user.id,
+      userName: user.name,
+      type: "adjust",
+      amount: Math.abs(delta),
+      kgDelta: delta,
+      details: why,
+    });
+    appendNotification({
+      title: "Balance Adjusted",
+      message: `Your balance was ${delta > 0 ? "increased" : "reduced"} by ${Math.abs(delta)} kg: ${why}`,
+      userId: user.id,
+      type: "info",
+    });
+    emit();
+    return { ok: true, user: sanitizeUser(user) };
+  },
+
+  declineRedemption(transactionId, reason = "") {
     const transaction = state.transactions.find(
       (item) => item.id === transactionId
     );
@@ -768,10 +893,14 @@ export const dataStore = {
     state.system.riceStock = roundToThree(state.system.riceStock + refundRiceKg);
 
     transaction.status = "declined";
+    const why = String(reason || "").trim();
+    if (why) transaction.declineReason = why;
 
     appendNotification({
       title: "Redemption Declined",
-      message: `Your redemption of ${refundRiceKg} kg was declined and refunded to your balance.`,
+      message: `Your redemption of ${refundRiceKg} kg was declined and refunded to your balance.${
+        why ? ` Reason: ${why}` : ""
+      }`,
       userId: transaction.userId,
       type: "warning",
     });

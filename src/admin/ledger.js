@@ -41,7 +41,15 @@ export function ledgerByResident(transactions) {
   };
 
   transactions.forEach((tx) => {
-    if (!tx.userId || (tx.type !== "bottle" && tx.type !== "redeem")) return;
+    if (!tx.userId) return;
+    // Admin balance adjustments change what the balance should be, but aren't the
+    // resident's own activity.
+    if (tx.type === "adjust") {
+      const item = entry(tx.userId);
+      item.balanceKg = round3(item.balanceKg + num(tx.kgDelta));
+      return;
+    }
+    if (tx.type !== "bottle" && tx.type !== "redeem") return;
     const item = entry(tx.userId);
     if (!item.lastActivity || String(tx.timestamp) > String(item.lastActivity)) {
       item.lastActivity = tx.timestamp;

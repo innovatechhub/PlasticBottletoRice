@@ -23,12 +23,13 @@ jest.mock("../../app/AuthContext", () => ({ useAuth: jest.fn() }));
 jest.mock("../../app/DataContext", () => ({ useData: jest.fn() }));
 
 const redeemRice = jest.fn();
+const reportUnconfirmedDispense = jest.fn();
 
 function setup({ balanceKg = 1.2, riceStock = 20, bins = { bin_001: {} } } = {}) {
   useAuth.mockReturnValue({
     currentUser: { id: "u1", name: "Juan Dela Cruz", weightKg: balanceKg },
   });
-  useData.mockReturnValue({ system: { riceStock, bins }, actions: { redeemRice } });
+  useData.mockReturnValue({ system: { riceStock, bins }, actions: { redeemRice, reportUnconfirmedDispense } });
   return render(<UserRedeemPage />);
 }
 
@@ -46,7 +47,7 @@ const valueOf = (term) => {
 beforeEach(() => {
   jest.useFakeTimers();
   Object.keys(listeners).forEach((key) => delete listeners[key]);
-  redeemRice.mockReturnValue({ ok: true, riceKg: 0.5 });
+  redeemRice.mockReturnValue({ ok: true, riceKg: 0.5, transactionId: "tx_9" });
   writeRiceCommand.mockResolvedValue({ ok: true });
 });
 
@@ -150,7 +151,12 @@ test("reports a failure when the bin never confirms", async () => {
   act(() => jest.advanceTimersByTime(60000));
 
   expect(screen.getByRole("heading", { name: "Rice not confirmed" })).toBeInTheDocument();
-  expect(screen.getByText(/ask your barangay admin/)).toBeInTheDocument();
+  expect(screen.getByText(/We've told your barangay admin/)).toBeInTheDocument();
+  expect(screen.getByLabelText("Reference")).toHaveTextContent("TX_9");
+  expect(reportUnconfirmedDispense).toHaveBeenCalledTimes(1);
+  expect(reportUnconfirmedDispense).toHaveBeenCalledWith(
+    expect.objectContaining({ transactionId: "tx_9", binId: "bin_001" })
+  );
 });
 
 test("reports a failure when the command can't reach the bin", async () => {

@@ -1,5 +1,3 @@
-@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Montserrat:wght@600;700;800&display=swap");
-@import url("https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap");
 
 .public-mobile-nav {
   display: none;
@@ -86,7 +84,7 @@
     radial-gradient(circle at 95% 10%, rgba(207, 235, 196, 0.22), transparent 24%),
     linear-gradient(180deg, #f4fbf1 0%, #edf7ea 100%);
   color: var(--ink);
-  font-family: "Inter", sans-serif;
+  font-family: var(--font-sans);
   scroll-behavior: smooth;
 }
 
@@ -135,7 +133,7 @@
 }
 
 .eco-landing__brand {
-  font-family: "Montserrat", sans-serif;
+  font-family: var(--font-display);
   font-size: clamp(1.35rem, 2vw, 1.7rem);
   font-weight: 800;
   color: var(--primary);
@@ -230,39 +228,12 @@
   box-shadow: 0 18px 32px rgba(21, 66, 18, 0.18);
 }
 
-.eco-landing__btn--login {
-  background: linear-gradient(135deg, #f4f7f0 0%, #e8f2e5 100%);
-  color: #154212;
-  border-color: rgba(21, 66, 18, 0.14);
-  box-shadow:
-    0 12px 24px rgba(21, 66, 18, 0.08),
-    inset 0 1px 0 rgba(255, 255, 255, 0.9);
-}
-
-.eco-landing__btn--login:hover,
-.eco-landing__btn--login:focus-visible {
-  box-shadow:
-    0 16px 30px rgba(21, 66, 18, 0.12),
-    inset 0 1px 0 rgba(255, 255, 255, 0.96);
-  border-color: rgba(21, 66, 18, 0.22);
-}
-
 .eco-landing__btn--primary:hover,
 .eco-landing__btn--primary:focus-visible {
   box-shadow: 0 22px 40px rgba(21, 66, 18, 0.22);
 }
 
 /* Dark text keeps contrast across the whole green-to-yellow gradient. */
-.eco-landing__btn--banner-primary {
-  background: linear-gradient(90deg, #1fb64f 0%, #ffd84f 100%);
-  color: #0f3a0d;
-  box-shadow: 0 18px 32px rgba(6, 68, 31, 0.26);
-}
-
-.eco-landing__btn--banner-primary:hover,
-.eco-landing__btn--banner-primary:focus-visible {
-  box-shadow: 0 22px 42px rgba(6, 68, 31, 0.32);
-}
 
 .eco-landing__btn--outline {
   color: #154212;
@@ -335,68 +306,6 @@
   align-items: center;
 }
 
-.eco-landing__hero-copy-panel {
-  padding: 34px 32px;
-  border-radius: 30px;
-  background: rgba(4, 24, 14, 0.78);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  box-shadow: 0 22px 46px rgba(0, 0, 0, 0.22);
-}
-
-.eco-landing__hero-copy-panel .eco-landing__eyebrow {
-  background: rgba(255, 255, 255, 0.08);
-  color: #e8f8e7;
-}
-
-.eco-landing__hero-copy-panel .eco-landing__title--banner {
-  margin-top: 4px;
-}
-
-.eco-landing__hero-copy-panel .eco-landing__subtitle--banner {
-  margin-top: 16px;
-}
-
-.eco-landing__hero--banner {
-  isolation: isolate;
-}
-
-.eco-landing__hero-banner {
-  width: min(980px, calc(100% - 32px));
-  position: relative;
-  z-index: 1;
-  display: grid;
-  justify-items: center;
-  text-align: center;
-  gap: 18px;
-  padding: 80px 20px;
-}
-
-.eco-landing__hero-banner-glow {
-  position: absolute;
-  inset: 26% 10% auto;
-  height: 170px;
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(57, 215, 105, 0.16) 0%, transparent 72%);
-  filter: blur(8px);
-  z-index: -1;
-}
-
-.eco-landing__hero-banner-icon {
-  width: 78px;
-  height: 78px;
-  border-radius: 999px;
-  display: grid;
-  place-items: center;
-  background: rgba(255, 255, 255, 0.08);
-  color: #3be65a;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.22);
-}
-
-.eco-landing__hero-banner-icon .material-symbols-outlined {
-  font-size: 44px;
-}
-
 .eco-landing__eyebrow {
   display: inline-flex;
   align-items: center;
@@ -414,30 +323,11 @@
 
 .eco-landing__title {
   margin: 0;
-  font-family: "Montserrat", sans-serif;
+  font-family: var(--font-display);
   font-size: clamp(2.5rem, 5.8vw, 4.4rem);
   line-height: 0.98;
   letter-spacing: -0.03em;
   color: var(--primary);
-}
-
-.eco-landing__title--banner {
-  font-size: clamp(2.6rem, 6.6vw, 5.4rem);
-  line-height: 1.02;
-  color: #ffffff;
-  text-shadow: 0 16px 36px rgba(0, 0, 0, 0.38);
-}
-
-.eco-landing__title-plus {
-  color: #42e86b;
-}
-
-.eco-landing__title-main {
-  color: #ffffff;
-}
-
-.eco-landing__title-accent {
-  color: #ffd84f;
 }
 
 .eco-landing__subtitle {
@@ -448,28 +338,11 @@
   line-height: 1.75;
 }
 
-.eco-landing__subtitle--banner {
-  max-width: 800px;
-  color: rgba(255, 255, 255, 0.92);
-  font-size: clamp(1.06rem, 1.7vw, 1.45rem);
-  line-height: 1.5;
-  text-shadow: 0 10px 24px rgba(0, 0, 0, 0.28);
-}
-
-.eco-landing__subtitle--banner strong {
-  color: #42e86b;
-}
-
 .eco-landing__hero-actions {
   display: flex;
   gap: 14px;
   flex-wrap: wrap;
   margin-top: 30px;
-}
-
-.eco-landing__hero-actions--banner {
-  margin-top: 14px;
-  justify-content: center;
 }
 
 .eco-landing__hero-visual {
@@ -485,11 +358,6 @@
   background: transparent;
   box-shadow: var(--shadow);
   border: 1px solid rgba(194, 201, 187, 0.6);
-}
-
-.eco-landing__hero-card--motion {
-  transform-origin: center center;
-  will-change: transform;
 }
 
 .eco-landing__hero-card img {
@@ -540,7 +408,7 @@
 .eco-landing__floating-title {
   margin: 0 0 12px;
   color: var(--primary);
-  font-family: "Montserrat", sans-serif;
+  font-family: var(--font-display);
   font-size: 1rem;
 }
 
@@ -568,7 +436,7 @@
 .eco-landing__metric-value {
   display: block;
   margin-top: 8px;
-  font-family: "Montserrat", sans-serif;
+  font-family: var(--font-display);
   font-size: 1.25rem;
   font-weight: 800;
   color: var(--primary);
@@ -604,7 +472,7 @@
 
 .eco-landing__section-title {
   margin: 0;
-  font-family: "Montserrat", sans-serif;
+  font-family: var(--font-display);
   font-size: clamp(1.75rem, 3.4vw, 2.7rem);
   line-height: 1.1;
   letter-spacing: -0.02em;
@@ -624,19 +492,13 @@
   color: #ffffff;
 }
 
-.eco-landing__grid-3,
-.eco-landing__grid-2,
-.eco-landing__rewards-grid {
+.eco-landing__grid-3 {
   display: grid;
   gap: 18px;
 }
 
 .eco-landing__grid-3 {
   grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-
-.eco-landing__grid-2 {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .eco-landing__card,
@@ -673,7 +535,7 @@
 
 .eco-landing__card-title {
   margin: 0 0 10px;
-  font-family: "Montserrat", sans-serif;
+  font-family: var(--font-display);
   font-size: 1.15rem;
   line-height: 1.25;
   color: var(--ink);
@@ -698,7 +560,7 @@
 
 .eco-landing__panel-title {
   margin: 0 0 22px;
-  font-family: "Montserrat", sans-serif;
+  font-family: var(--font-display);
   font-size: 1.25rem;
   color: var(--primary);
 }
@@ -774,7 +636,7 @@
 
 .eco-landing__impact-value {
   margin: 8px 0 4px;
-  font-family: "Montserrat", sans-serif;
+  font-family: var(--font-display);
   font-size: 2rem;
   color: var(--primary);
   line-height: 1;
@@ -818,7 +680,7 @@
 
 .eco-landing__catalog-toolbar h3 {
   margin: 0;
-  font-family: "Montserrat", sans-serif;
+  font-family: var(--font-display);
   font-size: 1.3rem;
   color: var(--primary);
 }
@@ -888,7 +750,7 @@
 
 .eco-landing__reward-title {
   margin: 0;
-  font-family: "Montserrat", sans-serif;
+  font-family: var(--font-display);
   font-size: 1.1rem;
   color: var(--ink);
 }
@@ -908,7 +770,7 @@
 
 .eco-landing__reward-price {
   color: var(--tertiary);
-  font-family: "Montserrat", sans-serif;
+  font-family: var(--font-display);
   font-size: 1.15rem;
   font-weight: 800;
 }
@@ -975,128 +837,6 @@
   font-size: 0.95rem;
 }
 
-.eco-about-values {
-  padding: 82px 0 28px;
-  background: #ffffff;
-}
-
-.eco-about-values__inner {
-  max-width: 1240px;
-  margin: 0 auto;
-  padding: 0 24px;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 56px;
-}
-
-.eco-about-values__card {
-  border-radius: 12px;
-  border: 1px solid rgba(196, 209, 195, 0.72);
-  padding: 42px 42px 40px;
-  box-shadow: 0 18px 42px rgba(32, 58, 33, 0.08);
-}
-
-.eco-about-values__card--green {
-  background: #eaf9ef;
-}
-
-.eco-about-values__card--amber {
-  background: #fbf7d8;
-}
-
-.eco-about-values__heading {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  margin-bottom: 20px;
-}
-
-.eco-about-values__icon {
-  width: 42px;
-  height: 42px;
-  border-radius: 999px;
-  display: grid;
-  place-items: center;
-  flex: 0 0 auto;
-}
-
-.eco-about-values__card--green .eco-about-values__icon {
-  background: #1a8b4b;
-  color: #ffffff;
-}
-
-.eco-about-values__card--amber .eco-about-values__icon {
-  background: #e7b53a;
-  color: #ffffff;
-}
-
-.eco-about-values__title {
-  margin: 0;
-  font-family: "Montserrat", sans-serif;
-  font-size: clamp(1.65rem, 2.25vw, 2.35rem);
-  line-height: 1.1;
-  color: #253042;
-}
-
-.eco-about-values__copy {
-  margin: 0;
-  color: #435066;
-  font-size: clamp(1.03rem, 1.16vw, 1.18rem);
-  line-height: 1.7;
-  max-width: 575px;
-}
-
-.eco-about-smartbin {
-  padding: 86px 0;
-}
-
-.eco-about-smartbin--light {
-  background: #ffffff;
-}
-
-.eco-about-smartbin--soft {
-  background: linear-gradient(
-    90deg,
-    rgba(235, 247, 232, 0.96) 0%,
-    rgba(235, 247, 232, 0.96) 50%,
-    rgba(252, 247, 219, 0.96) 50%,
-    rgba(252, 247, 219, 0.96) 100%
-  );
-}
-
-.eco-about-smartbin__inner {
-  max-width: 1200px;
-  margin: 0 auto;
-  padding: 0 24px;
-}
-
-.eco-about-smartbin__grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 60px 76px;
-}
-
-.eco-about-smartbin__item {
-  max-width: 610px;
-}
-
-.eco-about-smartbin__title {
-  margin: 0 0 16px;
-  font-family: "Montserrat", sans-serif;
-  font-size: clamp(2.15rem, 3.15vw, 2.9rem);
-  line-height: 1.05;
-  letter-spacing: -0.03em;
-  color: #178b52;
-}
-
-.eco-about-smartbin__copy {
-  margin: 0;
-  color: #475166;
-  font-size: clamp(1.04rem, 1.08vw, 1.18rem);
-  line-height: 1.75;
-  max-width: 600px;
-}
-
 .eco-landing__cta {
   text-align: center;
 }
@@ -1126,7 +866,7 @@
 .eco-landing__cta-title {
   position: relative;
   margin: 0;
-  font-family: "Montserrat", sans-serif;
+  font-family: var(--font-display);
   font-size: clamp(2rem, 4.6vw, 3.7rem);
   color: var(--primary);
 }
@@ -1169,7 +909,7 @@
 }
 
 .eco-landing__footer-brand strong {
-  font-family: "Montserrat", sans-serif;
+  font-family: var(--font-display);
   color: #f7fff4;
   font-size: 1.2rem;
 }
@@ -1223,10 +963,6 @@
     grid-template-columns: 1fr;
   }
 
-  .eco-landing__grid-2 {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
   .eco-landing__hero-card {
     min-height: 460px;
   }
@@ -1245,20 +981,6 @@
     width: 100%;
     justify-content: flex-start;
     gap: 18px;
-  }
-
-  .eco-landing__hero-copy-panel {
-    max-width: 760px;
-  }
-
-  .eco-about-values__inner {
-    grid-template-columns: 1fr;
-    gap: 20px;
-  }
-
-  .eco-about-smartbin__grid {
-    grid-template-columns: 1fr;
-    gap: 34px;
   }
 }
 
@@ -1302,10 +1024,6 @@
     width: auto;
   }
 
-  .eco-landing__btn--login {
-    width: auto;
-  }
-
   .eco-landing__hero {
     min-height: calc(100vh - 70px);
   }
@@ -1315,27 +1033,8 @@
     width: 100%;
   }
 
-  .eco-landing__hero-banner {
-    width: min(100%, calc(100% - 20px));
-    padding: 56px 12px;
-    gap: 14px;
-  }
-
-  .eco-landing__hero-copy-panel {
-    padding: 24px 18px;
-  }
-
-  .eco-landing__hero-copy-panel,
   .eco-landing__cta-panel {
     border-radius: 22px;
-  }
-
-  .eco-landing__title--banner {
-    font-size: clamp(2.15rem, 11vw, 3.6rem);
-  }
-
-  .eco-landing__subtitle--banner {
-    font-size: 1rem;
   }
 
   .eco-landing__btn {
@@ -1361,12 +1060,10 @@
     background: rgba(252, 249, 242, 0.96);
   }
 
-  .eco-landing__grid-2,
   .eco-landing__impact-grid {
     grid-template-columns: 1fr;
   }
 
-  .eco-landing__hero-copy-panel .eco-landing__subtitle--banner,
   .eco-landing__section-copy,
   .eco-landing__cta-copy {
     text-align: center;
@@ -1390,57 +1087,6 @@
 
   .eco-landing__section {
     padding: 22px 0 66px;
-  }
-
-  .eco-about-values {
-    padding: 52px 0 20px;
-  }
-
-  .eco-about-values__inner {
-    padding: 0 16px;
-    gap: 16px;
-  }
-
-  .eco-about-values__card {
-    padding: 26px 20px 24px;
-    border-radius: 10px;
-  }
-
-  .eco-about-values__heading {
-    gap: 12px;
-    margin-bottom: 14px;
-  }
-
-  .eco-about-values__icon {
-    width: 36px;
-    height: 36px;
-  }
-
-  .eco-about-values__title {
-    font-size: clamp(1.25rem, 6vw, 1.6rem);
-  }
-
-  .eco-about-values__copy {
-    font-size: 0.98rem;
-    line-height: 1.65;
-  }
-
-  .eco-about-smartbin {
-    padding: 58px 0;
-  }
-
-  .eco-about-smartbin__inner {
-    padding: 0 16px;
-  }
-
-  .eco-about-smartbin__title {
-    font-size: clamp(1.7rem, 8vw, 2.15rem);
-    margin-bottom: 12px;
-  }
-
-  .eco-about-smartbin__copy {
-    font-size: 1.02rem;
-    line-height: 1.72;
   }
 
   .eco-landing__catalog-toolbar {

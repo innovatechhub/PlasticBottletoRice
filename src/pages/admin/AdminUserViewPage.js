@@ -1,19 +1,25 @@
-import { useMemo, useRef, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import { QRCodeCanvas } from "qrcode.react";
+import { ArrowLeft, Copy, Download, KeyRound, Pencil, Printer, Scale } from "lucide-react";
 import { useData } from "../../app/DataContext";
 import { tibiaoBarangays } from "../../constants/tibiaoBarangays";
 import Pagination from "../../components/Pagination";
 import { AdminSection, EmptyRow, LoadErrorNotice, StatusBadge, TypeBadge } from "../../components/admin/AdminUI";
+import ConfirmDialog from "../../components/admin/ConfirmDialog";
 import { balanceDiffers, ledgerByResident } from "../../admin/ledger";
 import useNow from "../../admin/useNow";
 import { displayLoginId, isUsernameLogin } from "../../services/firebaseClient";
 import { formatDate, formatDateTime, formatKg, formatKgChange, formatRelative } from "../../utils/format";
 import { APP_URL_MISSING, householdQrValue } from "../../utils/qr";
+
 const PAGE_SIZE = 10;
+const RESIDENT_TYPES = new Set(["bottle", "redeem", "adjust"]);
 
 const escapeHtml = (text) =>
   String(text ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+
+const round3 = (value) => Math.round(value * 1000) / 1000;
 
 function Summary({ label, scope, value }) {
   return (
@@ -27,8 +33,11 @@ function Summary({ label, scope, value }) {
   );
 }
 
+const emptyAdjustment = { direction: "add", amountKg: "", reason: "" };
+
 export default function AdminUserViewPage() {
   const { userId } = useParams();
+  const [searchParams] = useSearchParams();
   const { users, transactions, system, actions, syncErrors } = useData();
   const now = useNow();
 
@@ -47,7 +56,7 @@ export default function AdminUserViewPage() {
   );
 
   const logs = useMemo(
-    () => transactions.filter((t) => t.userId === userId && (t.type === "bottle" || t.type === "redeem")),
+    () => transactions.filter((t) => t.userId === userId && RESIDENT_TYPES.has(t.type)),
     [transactions, userId]
   );
 
@@ -56,10 +65,24 @@ export default function AdminUserViewPage() {
   const logsCurrentPage = Math.min(logsPage, logsTotalPages);
   const pagedLogs = logs.slice((logsCurrentPage - 1) * PAGE_SIZE, logsCurrentPage * PAGE_SIZE);
 
-  const [editOpen, setEditOpen] = useState(false);
-  const [editForm, setEditForm] = useState({ name: "", barangay: "", weightKg: 0 });
-  const [editStatus, setEditStatus] = useState("");
+  // Opened straight into editing from the Residents list's "Edit details".
+  const [editOpen, setEditOpen] = useState(() => searchParams.get("edit") === "details");
+  const [editForm, setEditForm] = useState(() => ({
+    name: household?.name || "",
+    barangay: household?.barangay || "",
+  }));
+  const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState("");
   const [editError, setEditError] = useState("");
+
+  const [adjustOpen, setAdjustOpen] = useState(false);
+  const [adjustment, setAdjustment] = useState(emptyAdjustment);
+  const [adjusting, setAdjusting] = useState(false);
+  const [adjustError, setAdjustError] = useState("");
+  const [reconcileOpen, setReconcileOpen] = useState(false);
+  const [reconcileReason, setReconcileReason] = useState("Recording an earlier balance edit");
+  const [reconcileError, setReconcileError] = useState("");
+
   const [resetOpen, setResetOpen] = useState(false);
   const [newPassword, setNewPassword] = useState("");
   const [resetting, setResetting] = useState(false);
@@ -70,13 +93,17 @@ export default function AdminUserViewPage() {
   const qrRef = useRef(null);
   const qrValue = householdQrValue(userId);
 
+  // Opened with ?edit=details before the profile finished loading: fill the form once it arrives.
+  useEffect(() => {
+    if (household && editOpen && !editForm.name) {
+      setEditForm({ name: household.name, barangay: household.barangay || "" });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [household]);
+
   const openEdit = () => {
-    setEditForm({
-      name: household.name,
-      barangay: household.barangay || "",
-      weightKg: household.weightKg ?? 0,
-    });
-    setEditStatus("");
+    setEditForm({ name: household.name, barangay: household.barangay || "" });
+    setNotice("");
     setEditError("");
     setResetOpen(false);
     setEditOpen(true);
@@ -84,15 +111,58 @@ export default function AdminUserViewPage() {
 
   const handleSave = async (e) => {
     e.preventDefault();
+    if (saving) return;
     setEditError("");
-    setEditStatus("");
+    setNotice("");
+    setSaving(true);
     const result = await actions.updateUser(userId, editForm);
+    setSaving(false);
     if (!result.ok) {
       setEditError(result.error);
       return;
     }
-    setEditStatus("Details saved.");
+    setNotice("Details saved.");
     setEditOpen(false);
+  };
+
+  const balanceKg = Number(household?.weightKg) || 0;
+  const amount = Number(adjustment.amountKg) || 0;
+  const deltaKg = round3(adjustment.direction === "add" ? amount : -amount);
+  const balanceAfter = round3(balanceKg + deltaKg);
+
+  const handleAdjust = async (e) => {
+    e.preventDefault();
+    if (adjusting) return;
+    setAdjustError("");
+    setNotice("");
+    setAdjusting(true);
+    const result = await actions.adjustBalance(userId, { deltaKg, reason: adjustment.reason });
+    setAdjusting(false);
+    if (!result.ok) {
+      setAdjustError(result.error);
+      return;
+    }
+    setNotice(`Balance ${deltaKg > 0 ? "increased" : "reduced"} by ${formatKg(Math.abs(deltaKg))}. It's recorded in the log.`);
+    setAdjustment(emptyAdjustment);
+    setAdjustOpen(false);
+  };
+
+  const gapKg = round3(balanceKg - (ledgerEntry?.balanceKg || 0));
+  const handleReconcile = async () => {
+    setReconcileError("");
+    setAdjusting(true);
+    const result = await actions.adjustBalance(userId, {
+      deltaKg: gapKg,
+      reason: reconcileReason,
+      applyToBalance: false,
+    });
+    setAdjusting(false);
+    if (!result.ok) {
+      setReconcileError(result.error);
+      return;
+    }
+    setReconcileOpen(false);
+    setNotice("The difference is now recorded in the log. The balance didn't change.");
   };
 
   const handleResetPassword = async (e) => {
@@ -138,8 +208,8 @@ export default function AdminUserViewPage() {
     win.document.write(`
       <html><head><title>QR code: ${escapeHtml(household?.name)}</title>
       <style>body{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100vh;font-family:sans-serif;gap:16px}
-      img{width:260px;height:260px}p{color:#444;font-size:14px}</style></head>
-      <body><img src="${dataUrl}" alt="" /><p>${escapeHtml(household?.name)}</p><p>${escapeHtml(displayLoginId(household))}</p></body></html>
+      img{width:260px;height:260px}p{color:#444;font-size:14px;margin:0}</style></head>
+      <body><img src="${dataUrl}" alt="" /><p><strong>${escapeHtml(household?.name)}</strong></p><p>Username: ${escapeHtml(displayLoginId(household))}</p><p>Scan to open EcoRice sign-in</p></body></html>
     `);
     win.document.close();
     win.focus();
@@ -168,8 +238,9 @@ export default function AdminUserViewPage() {
       <LoadErrorNotice errors={syncErrors} sources={["users", "transactions"]} />
 
       <div className="adm-profile-head">
-        <Link to="/admin/users" className="adm-link">
-          ← Residents
+        <Link to="/admin/users" className="adm-back">
+          <ArrowLeft />
+          Residents
         </Link>
         <h2 className="adm-profile-head__name">{household.name}</h2>
         <p className="adm-muted">
@@ -177,9 +248,9 @@ export default function AdminUserViewPage() {
         </p>
       </div>
 
-      {editStatus ? (
+      {notice ? (
         <div className="adm-notice adm-notice--good" role="status">
-          {editStatus}
+          {notice}
         </div>
       ) : null}
 
@@ -196,11 +267,109 @@ export default function AdminUserViewPage() {
           />
         </dl>
         {differs ? (
-          <p className="adm-section__foot">
-            <StatusBadge tone="warning">Balance differs from the log</StatusBadge> Bottles and redemptions add
-            up to {formatKg(ledgerEntry?.balanceKg || 0)}. The balance may have been edited by hand.
-          </p>
+          <div className="adm-section__foot adm-differs">
+            <p>
+              <StatusBadge tone="warning">Balance differs from the log</StatusBadge> The log adds up to{" "}
+              {formatKg(ledgerEntry?.balanceKg || 0)}, {formatKg(Math.abs(gapKg))}{" "}
+              {gapKg > 0 ? "less" : "more"} than the balance. It was probably edited by hand before
+              edits were logged.
+            </p>
+            <button type="button" className="adm-btn adm-btn--secondary adm-btn--small" onClick={() => setReconcileOpen(true)}>
+              <Scale />
+              Record the difference
+            </button>
+          </div>
         ) : null}
+        <div className="adm-section__foot">
+          {!adjustOpen ? (
+            <button
+              type="button"
+              className="adm-btn adm-btn--secondary adm-btn--small"
+              onClick={() => {
+                setAdjustError("");
+                setAdjustOpen(true);
+              }}
+            >
+              <Scale />
+              Adjust balance
+            </button>
+          ) : (
+            <form className="adm-form adm-form--inset" onSubmit={handleAdjust} aria-label="Adjust balance">
+              <fieldset className="adm-segmented">
+                <legend className="adm-sr-only">Change</legend>
+                {[
+                  ["add", "Add to balance"],
+                  ["remove", "Remove from balance"],
+                ].map(([value, label]) => (
+                  <label key={value} className={adjustment.direction === value ? "is-active" : undefined}>
+                    <input
+                      type="radio"
+                      name="adjust-direction"
+                      value={value}
+                      checked={adjustment.direction === value}
+                      onChange={() => setAdjustment((p) => ({ ...p, direction: value }))}
+                    />
+                    {label}
+                  </label>
+                ))}
+              </fieldset>
+              <label className="adm-field">
+                <span>Amount (kg)</span>
+                <input
+                  className="adm-input adm-input--narrow"
+                  type="number"
+                  inputMode="decimal"
+                  min="0.001"
+                  step="0.001"
+                  value={adjustment.amountKg}
+                  onChange={(e) => setAdjustment((p) => ({ ...p, amountKg: e.target.value }))}
+                  required
+                />
+              </label>
+              <div className="adm-field">
+                <label htmlFor="adjust-reason">Reason</label>
+                <input
+                  id="adjust-reason"
+                  className="adm-input"
+                  value={adjustment.reason}
+                  onChange={(e) => setAdjustment((p) => ({ ...p, reason: e.target.value }))}
+                  placeholder="e.g. Bottles counted by hand at the barangay hall"
+                  aria-describedby="adjust-reason-hint"
+                  required
+                />
+                <small id="adjust-reason-hint" className="adm-muted adm-small">
+                  The resident sees this in their history.
+                </small>
+              </div>
+              <p className="adm-muted" aria-live="polite">
+                {amount > 0
+                  ? `Balance goes from ${formatKg(balanceKg)} to ${formatKg(Math.max(0, balanceAfter))}.`
+                  : `Current balance: ${formatKg(balanceKg)}.`}
+              </p>
+              {adjustError ? (
+                <p className="adm-error" role="alert">
+                  {adjustError}
+                </p>
+              ) : null}
+              <div className="adm-form__actions">
+                <button type="submit" className="adm-btn adm-btn--primary" disabled={adjusting}>
+                  {adjusting ? "Saving…" : "Save adjustment"}
+                </button>
+                <button
+                  type="button"
+                  className="adm-btn adm-btn--secondary"
+                  onClick={() => {
+                    setAdjustOpen(false);
+                    setAdjustment(emptyAdjustment);
+                    setAdjustError("");
+                  }}
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
+          )}
+        </div>
       </AdminSection>
 
       <div className="adm-two-col adm-two-col--wide-left">
@@ -209,6 +378,7 @@ export default function AdminUserViewPage() {
           actions={
             !editOpen ? (
               <button type="button" className="adm-btn adm-btn--secondary adm-btn--small" onClick={openEdit}>
+                <Pencil />
                 Edit details
               </button>
             ) : null
@@ -255,6 +425,7 @@ export default function AdminUserViewPage() {
                         setResetError("");
                       }}
                     >
+                      <KeyRound />
                       Set a new password
                     </button>
                   ) : (
@@ -264,7 +435,7 @@ export default function AdminUserViewPage() {
               </div>
             </dl>
           ) : (
-            <form className="adm-form" onSubmit={handleSave}>
+            <form className="adm-form" onSubmit={handleSave} aria-label="Edit details">
               <label className="adm-field">
                 <span>Name</span>
                 <input
@@ -290,26 +461,15 @@ export default function AdminUserViewPage() {
                   ))}
                 </select>
               </label>
-              <label className="adm-field">
-                <span>Balance (kg)</span>
-                <input
-                  className="adm-input"
-                  type="number"
-                  min="0"
-                  step="0.001"
-                  value={editForm.weightKg}
-                  onChange={(e) => setEditForm((p) => ({ ...p, weightKg: Math.max(0, Number(e.target.value)) }))}
-                />
-                <small className="adm-muted">Changing the balance here is not recorded in the transaction log.</small>
-              </label>
+              <p className="adm-muted adm-small">To change the balance, use Adjust balance above so it's logged.</p>
               {editError ? (
                 <p className="adm-error" role="alert">
                   {editError}
                 </p>
               ) : null}
               <div className="adm-form__actions">
-                <button type="submit" className="adm-btn adm-btn--primary">
-                  Save details
+                <button type="submit" className="adm-btn adm-btn--primary" disabled={saving}>
+                  {saving ? "Saving…" : "Save details"}
                 </button>
                 <button
                   type="button"
@@ -375,8 +535,14 @@ export default function AdminUserViewPage() {
                 <dt>Resident ID</dt>
                 <dd>
                   <code>{household.id}</code>
-                  <button type="button" className="adm-btn adm-btn--link" onClick={() => copy(household.id, "Resident ID")}>
-                    Copy
+                  <button
+                    type="button"
+                    className="adm-btn adm-btn--ghost adm-btn--small adm-btn--icon"
+                    onClick={() => copy(household.id, "Resident ID")}
+                    aria-label="Copy"
+                    title="Copy resident ID"
+                  >
+                    <Copy />
                   </button>
                 </dd>
               </div>
@@ -401,7 +567,7 @@ export default function AdminUserViewPage() {
           </details>
         </AdminSection>
 
-        <AdminSection title="QR code" description="Opens the EcoRice sign-in page.">
+        <AdminSection title="QR code" description="Print it for the resident. Scanning it opens the EcoRice sign-in page.">
           <div className="adm-qr" ref={qrRef}>
             <QRCodeCanvas value={qrValue} size={180} bgColor="#ffffff" fgColor="#154212" level="M" includeMargin />
           </div>
@@ -412,11 +578,13 @@ export default function AdminUserViewPage() {
             </p>
           ) : null}
           <div className="adm-form__actions">
-            <button type="button" className="adm-btn adm-btn--primary" onClick={handleDownloadQR}>
-              Download PNG
-            </button>
-            <button type="button" className="adm-btn adm-btn--secondary" onClick={handlePrintQR}>
+            <button type="button" className="adm-btn adm-btn--primary" onClick={handlePrintQR}>
+              <Printer />
               Print
+            </button>
+            <button type="button" className="adm-btn adm-btn--secondary" onClick={handleDownloadQR}>
+              <Download />
+              Download PNG
             </button>
           </div>
         </AdminSection>
@@ -424,27 +592,35 @@ export default function AdminUserViewPage() {
 
       <AdminSection title="Activity">
         <div className="adm-table-wrap">
-          <table className="adm-table">
+          <table className="adm-table adm-table--stack">
             <thead>
               <tr>
                 <th scope="col">Date</th>
                 <th scope="col">Type</th>
+                <th scope="col">Details</th>
                 <th scope="col" className="adm-num">Balance change</th>
                 <th scope="col" className="adm-num">Rice</th>
               </tr>
             </thead>
             <tbody>
               {logs.length === 0 ? (
-                <EmptyRow colSpan={4}>No bottles or redemptions yet.</EmptyRow>
+                <EmptyRow colSpan={5}>No bottles or redemptions yet.</EmptyRow>
               ) : (
                 pagedLogs.map((log) => (
                   <tr key={log.id}>
-                    <td>{formatDateTime(log.timestamp)}</td>
-                    <td>
+                    <td className="adm-table__lead">{formatDateTime(log.timestamp)}</td>
+                    <td data-label="Type">
                       <TypeBadge tx={log} />
                     </td>
-                    <td className="adm-num">{formatKgChange(log.kgDelta)}</td>
-                    <td className="adm-num">{log.type === "redeem" ? formatKg(Math.abs(log.riceDeltaKg)) : "—"}</td>
+                    <td data-label="Details" className="adm-details-cell">
+                      {log.type === "adjust" ? log.details : log.declineReason || "—"}
+                    </td>
+                    <td data-label="Balance change" className="adm-num">
+                      {formatKgChange(log.kgDelta)}
+                    </td>
+                    <td data-label="Rice" className="adm-num">
+                      {log.type === "redeem" ? formatKg(Math.abs(log.riceDeltaKg)) : "—"}
+                    </td>
                   </tr>
                 ))
               )}
@@ -459,6 +635,33 @@ export default function AdminUserViewPage() {
           label="record"
         />
       </AdminSection>
+
+      {reconcileOpen ? (
+        <ConfirmDialog
+          title="Record the difference in the log?"
+          confirmLabel={adjusting ? "Recording…" : `Record ${formatKgChange(gapKg)}`}
+          busy={adjusting}
+          onConfirm={handleReconcile}
+          onCancel={() => {
+            setReconcileOpen(false);
+            setReconcileError("");
+          }}
+        >
+          <p>
+            Adds a {formatKgChange(gapKg)} adjustment to the log so it matches the current balance of{" "}
+            {formatKg(balanceKg)}. The balance itself doesn't change.
+          </p>
+          <label className="adm-field">
+            <span>Reason</span>
+            <input className="adm-input" value={reconcileReason} onChange={(e) => setReconcileReason(e.target.value)} />
+          </label>
+          {reconcileError ? (
+            <p className="adm-error" role="alert">
+              {reconcileError}
+            </p>
+          ) : null}
+        </ConfirmDialog>
+      ) : null}
     </div>
   );
 }

@@ -4,24 +4,42 @@ const WIDTH = 480;
 const HEIGHT = 170;
 const PAD = { top: 12, right: 8, bottom: 26, left: 44 };
 
-// One-series daily bar chart with a hover tooltip. `days` is [{ key, label, value }].
-export default function DailyBarChart({ title, days, color, formatValue }) {
+// A step of 1, 2, 2.5 or 5 × 10^n at or above `raw`, so axis ticks read as round numbers.
+function niceStep(raw) {
+  const power = 10 ** Math.floor(Math.log10(raw));
+  const fraction = raw / power;
+  const nice = fraction <= 1 ? 1 : fraction <= 2 ? 2 : fraction <= 2.5 ? 2.5 : fraction <= 5 ? 5 : 10;
+  return nice * power;
+}
+
+// One-series bar chart (a bar per day or week) with a hover tooltip.
+// `days` is [{ key, label, longLabel, value }]; `total` is shown beside the title.
+// `integer` keeps the axis on whole numbers (counts like bottles).
+export default function DailyBarChart({ title, total, days, color, formatValue, integer = false }) {
   const [hovered, setHovered] = useState(null);
-  const max = Math.max(1, ...days.map((day) => day.value));
+  const dataMax = Math.max(1, ...days.map((day) => day.value));
+  const rawStep = niceStep(dataMax / 2);
+  const step = integer ? Math.max(1, Math.ceil(rawStep)) : rawStep;
+  const max = step * 2;
   const plotW = WIDTH - PAD.left - PAD.right;
   const plotH = HEIGHT - PAD.top - PAD.bottom;
   const slot = plotW / days.length;
-  const barW = Math.max(4, slot - 6);
+  // Wide slots keep a 6px gap; dense ranges (90 days, many weeks) shrink bars proportionally.
+  const barW = slot > 14 ? slot - 6 : Math.max(2, slot * 0.7);
+  const empty = days.every((day) => !day.value);
   const y = (value) => PAD.top + plotH - (value / max) * plotH;
-  const ticks = [0, max / 2, max];
+  const ticks = [0, step, max];
   const labelEvery = Math.ceil(days.length / 5);
   const active = hovered === null ? null : days[hovered];
 
   return (
     <figure className="adm-chart">
-      <figcaption className="adm-chart__title">{title}</figcaption>
+      <figcaption className="adm-chart__title">
+        <span>{title}</span>
+        {total ? <span className="adm-chart__total">{total}</span> : null}
+      </figcaption>
       <div className="adm-chart__plot">
-        <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} role="img" aria-label={`${title}, last ${days.length} days`}>
+        <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} role="img" aria-label={`${title}${total ? `, ${total} in total` : ""}, ${days[0]?.longLabel || ""} to ${days[days.length - 1]?.longLabel || ""}`}>
           {ticks.map((tick) => (
             <g key={tick}>
               <line
@@ -70,6 +88,7 @@ export default function DailyBarChart({ title, days, color, formatValue }) {
             );
           })}
         </svg>
+        {empty ? <p className="adm-chart__empty">Nothing in this period</p> : null}
         {active ? (
           <div
             className="adm-chart__tooltip"

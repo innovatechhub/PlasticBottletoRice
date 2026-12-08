@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { useAuth } from "../../app/AuthContext";
 import { useData } from "../../app/DataContext";
 import UserHistoryPage from "./UserHistoryPage";
@@ -11,7 +12,11 @@ const thisYear = new Date().getFullYear();
 function setup(transactions = []) {
   useAuth.mockReturnValue({ currentUser: { id: "u1", name: "Juan" } });
   useData.mockReturnValue({ transactions });
-  return render(<UserHistoryPage />);
+  return render(
+    <MemoryRouter>
+      <UserHistoryPage />
+    </MemoryRouter>
+  );
 }
 
 // A row's text without its icon, which is drawn from an icon font's name.
@@ -24,6 +29,7 @@ test("shows a short empty state without a table", () => {
   setup();
   expect(screen.getByRole("heading", { name: "History" })).toBeInTheDocument();
   expect(screen.getByText("No activity yet.")).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Go to Home" })).toHaveAttribute("href", "/user/home");
   expect(screen.queryByRole("table")).not.toBeInTheDocument();
 });
 
@@ -37,7 +43,7 @@ test("lists activity, amount and date for the resident only", () => {
   expect(rowText()).toEqual([
     "Bottle depositNov 2+120 g",
     "Rice redeemedNov 2−500 g",
-    "Redemption declinedOct 30 · Refunded1 kg",
+    "Redemption refundedOct 30 · Refunded to your balance1 kg",
   ]);
 });
 

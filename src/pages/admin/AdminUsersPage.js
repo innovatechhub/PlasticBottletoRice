@@ -1,9 +1,11 @@
 import { useMemo, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Pencil, Search, Trash2, UserPlus } from "lucide-react";
 import { useData } from "../../app/DataContext";
 import { tibiaoBarangays } from "../../constants/tibiaoBarangays";
 import Pagination from "../../components/Pagination";
 import { AdminSection, EmptyRow, LoadErrorNotice, StatusBadge } from "../../components/admin/AdminUI";
+import AdminDialog from "../../components/admin/AdminDialog";
 import ConfirmDialog from "../../components/admin/ConfirmDialog";
 import MoreMenu from "../../components/admin/MoreMenu";
 import { balanceDiffers, ledgerByResident } from "../../admin/ledger";
@@ -40,28 +42,47 @@ const SORTS = {
   },
 };
 
+// Filters live in the URL, so a filtered list survives a reload and can be shared.
+function filtersFromParams(params) {
+  const barangay = params.get("barangay") || "";
+  const balance = params.get("check") === "balance" ? "differs" : params.get("balance") || "";
+  const sort = params.get("sort") || "name";
+  return {
+    search: params.get("q") || "",
+    barangay: barangay === "missing" ? "__missing" : barangay,
+    activity: params.get("activity") || "",
+    balance,
+    sort: SORTS[sort] ? sort : "name",
+  };
+}
+
+function paramsFromFilters(filters) {
+  const params = {};
+  if (filters.search) params.q = filters.search;
+  if (filters.barangay) params.barangay = filters.barangay === "__missing" ? "missing" : filters.barangay;
+  if (filters.activity) params.activity = filters.activity;
+  if (filters.balance) params.balance = filters.balance;
+  if (filters.sort !== "name") params.sort = filters.sort;
+  return params;
+}
+
 export default function AdminUsersPage() {
   const { users, transactions, actions, syncErrors } = useData();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const navigate = useNavigate();
   const now = useNow();
 
   const [newUser, setNewUser] = useState(emptyNewUser);
-  const [editingId, setEditingId] = useState("");
   const [showCreateForm, setShowCreateForm] = useState(false);
-  const [editingForm, setEditingForm] = useState({ name: "", barangay: "", weightKg: 0 });
+  const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState("");
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
   const [page, setPage] = useState(1);
   const [pendingDelete, setPendingDelete] = useState(null);
   const [deleting, setDeleting] = useState(false);
 
-  const [filters, setFilters] = useState(() => ({
-    search: "",
-    barangay: searchParams.get("barangay") === "missing" ? "__missing" : "",
-    activity: "",
-    balance: searchParams.get("check") === "balance" ? "differs" : "",
-    sort: "name",
-  }));
+  const filters = useMemo(() => filtersFromParams(searchParams), [searchParams]);
 
   const ledger = useMemo(() => ledgerByResident(transactions), [transactions]);
 
@@ -86,7 +107,6 @@ export default function AdminUsersPage() {
     const present = residents.map((user) => user.barangay).filter(Boolean);
     return [...new Set([...tibiaoBarangays, ...present])].sort((a, b) => a.localeCompare(b));
   }, [residents]);
-  const showEmailColumn = residents.some((user) => user.realEmail);
 
   const filtered = useMemo(() => {
     const query = filters.search.trim().toLowerCase();
@@ -121,44 +141,46 @@ export default function AdminUsersPage() {
   const paged = filtered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
 
   const setFilter = (key, value) => {
-    setFilters((prev) => ({ ...prev, [key]: value }));
+    setSearchParams(paramsFromFilters({ ...filters, [key]: value }), { replace: true });
     setPage(1);
   };
-  const filtersActive =
-    filters.search || filters.barangay || filters.activity || filters.balance;
+  const clearFilters = () => {
+    setSearchParams(paramsFromFilters({ ...filters, search: "", barangay: "", activity: "", balance: "" }), {
+      replace: true,
+    });
+    setPage(1);
+  };
+  const filtersActive = filters.search || filters.barangay || filters.activity || filters.balance;
 
-  const startEdit = (user) => {
-    setEditingId(user.id);
-    setEditingForm({ name: user.name, barangay: user.barangay || "", weightKg: user.weightKg });
+  const openCreateForm = () => {
+    setCreateError("");
+    setShowCreateForm(true);
+  };
+  const closeCreateForm = () => {
+    setShowCreateForm(false);
+    setCreateError("");
   };
 
   const handleCreateUser = async (event) => {
     event.preventDefault();
-    setError("");
+    if (creating) return;
+    setCreateError("");
     setStatus("");
+    setError("");
+    setCreating(true);
     const result = await actions.addUser({ ...newUser });
+    setCreating(false);
     if (!result.ok) {
-      setError(result.error);
+      setCreateError(result.error);
       return;
     }
-    setStatus(`Created account for ${result.user.name}.`);
+    setStatus(
+      `Created an account for ${result.user.name}. Give them their username, ${result.user.username}, and the password you set.`
+    );
     setNewUser(emptyNewUser);
     setShowCreateForm(false);
   };
 
-  const handleSaveUser = async (userId) => {
-    setError("");
-    setStatus("");
-    const result = await actions.updateUser(userId, editingForm);
-    if (!result.ok) {
-      setError(result.error);
-      return;
-    }
-    setStatus(`Updated ${result.user.name}.`);
-    setEditingId("");
-  };
-
-  // Same delete as before; only the confirmation changed.
   const confirmDelete = async () => {
     const { id, name } = pendingDelete;
     setDeleting(true);
@@ -173,8 +195,6 @@ export default function AdminUsersPage() {
     }
     setStatus(`Deleted ${name}. Their login can no longer access any data.`);
   };
-
-  const colCount = showEmailColumn ? 9 : 8;
 
   return (
     <div className="adm-page">
@@ -193,9 +213,10 @@ export default function AdminUsersPage() {
 
       <AdminSection
         title={`${residents.length} resident${residents.length === 1 ? "" : "s"}`}
-        description="Bottles and plastic are lifetime totals from each resident's stored counter. Balance is current."
+        description="Bottles and plastic are lifetime totals. Balance is what they can redeem now."
         actions={
-          <button type="button" className="adm-btn adm-btn--primary" onClick={() => setShowCreateForm(true)}>
+          <button type="button" className="adm-btn adm-btn--primary" onClick={openCreateForm}>
+            <UserPlus />
             Add resident
           </button>
         }
@@ -203,13 +224,16 @@ export default function AdminUsersPage() {
         <div className="adm-filters" role="search" aria-label="Filter residents">
           <label className="adm-field adm-field--grow">
             <span>Search</span>
-            <input
-              type="search"
-              className="adm-input"
-              value={filters.search}
-              onChange={(e) => setFilter("search", e.target.value)}
-              placeholder="Name, username or barangay"
-            />
+            <span className="adm-search">
+              <Search />
+              <input
+                type="search"
+                className="adm-input"
+                value={filters.search}
+                onChange={(e) => setFilter("search", e.target.value)}
+                placeholder="Name, username or barangay"
+              />
+            </span>
           </label>
           <label className="adm-field">
             <span>Barangay</span>
@@ -258,12 +282,11 @@ export default function AdminUsersPage() {
         </p>
 
         <div className="adm-table-wrap">
-          <table className="adm-table">
+          <table className="adm-table adm-table--stack">
             <thead>
               <tr>
                 <th scope="col">Resident</th>
                 <th scope="col">Username</th>
-                {showEmailColumn ? <th scope="col">Email</th> : null}
                 <th scope="col">Barangay</th>
                 <th scope="col" className="adm-num">Bottles</th>
                 <th scope="col" className="adm-num">Plastic</th>
@@ -276,133 +299,79 @@ export default function AdminUsersPage() {
             </thead>
             <tbody>
               {filtered.length === 0 ? (
-                <EmptyRow colSpan={colCount}>
+                <EmptyRow colSpan={8}>
                   {residents.length === 0
                     ? "No residents yet. Use Add resident to create the first account."
                     : "No residents match these filters."}
                   {filtersActive && residents.length > 0 ? (
-                    <button
-                      type="button"
-                      className="adm-btn adm-btn--link"
-                      onClick={() => setFilters((prev) => ({ ...prev, search: "", barangay: "", activity: "", balance: "" }))}
-                    >
+                    <button type="button" className="adm-btn adm-btn--link" onClick={clearFilters}>
                       Clear filters
                     </button>
                   ) : null}
                 </EmptyRow>
               ) : (
-                paged.map((user) => {
-                  const isEditing = editingId === user.id;
-                  return (
-                    <tr key={user.id}>
-                      <td>
-                        {isEditing ? (
-                          <input
-                            className="adm-input"
-                            aria-label="Name"
-                            value={editingForm.name}
-                            onChange={(e) => setEditingForm((prev) => ({ ...prev, name: e.target.value }))}
-                          />
-                        ) : (
-                          <strong>{user.name}</strong>
-                        )}
-                        {user.balanceDiffers && !isEditing ? (
-                          <span className="adm-block">
-                            <StatusBadge tone="warning">Balance differs from log</StatusBadge>
-                          </span>
-                        ) : null}
-                      </td>
-                      <td>{user.username || "—"}</td>
-                      {showEmailColumn ? <td>{user.realEmail || "—"}</td> : null}
-                      <td>
-                        {isEditing ? (
-                          <select
-                            className="adm-input"
-                            aria-label="Barangay"
-                            value={editingForm.barangay}
-                            onChange={(e) => setEditingForm((prev) => ({ ...prev, barangay: e.target.value }))}
-                            required
-                          >
-                            <option value="">Select barangay</option>
-                            {tibiaoBarangays.map((name) => (
-                              <option key={name} value={name}>
-                                {name}
-                              </option>
-                            ))}
-                          </select>
-                        ) : user.barangay ? (
-                          user.barangay
-                        ) : (
-                          <StatusBadge tone="warning">Missing</StatusBadge>
-                        )}
-                      </td>
-                      <td className="adm-num">{user.recycledItemCount ?? 0}</td>
-                      <td className="adm-num">{formatKg(user.totalRecycledWeightKg)}</td>
-                      <td className="adm-num">
-                        {isEditing ? (
-                          <>
-                            <input
-                              className="adm-input adm-input--narrow"
-                              aria-label="Balance in kg"
-                              type="number"
-                              min="0"
-                              step="0.001"
-                              value={editingForm.weightKg}
-                              onChange={(e) =>
-                                setEditingForm((prev) => ({ ...prev, weightKg: Math.max(0, Number(e.target.value)) }))
-                              }
-                            />
-                            <span className="adm-muted adm-block adm-small">kg; not recorded in the log</span>
-                          </>
-                        ) : (
-                          formatKg(user.weightKg)
-                        )}
-                      </td>
-                      <td>
-                        {user.lastActivity ? (
-                          <span title={formatDateTime(user.lastActivity)}>{formatRelative(user.lastActivity, now)}</span>
-                        ) : (
-                          <span className="adm-muted">None yet</span>
-                        )}
-                      </td>
-                      <td>
-                        <div className="adm-row-actions">
-                        {isEditing ? (
-                          <>
-                            <button type="button" className="adm-btn adm-btn--primary adm-btn--small" onClick={() => handleSaveUser(user.id)}>
-                              Save
-                            </button>
-                            <button type="button" className="adm-btn adm-btn--secondary adm-btn--small" onClick={() => setEditingId("")}>
-                              Cancel
-                            </button>
-                          </>
-                        ) : (
-                          <>
-                            <Link
-                              to={`/admin/users/${user.id}`}
-                              className="adm-btn adm-btn--secondary adm-btn--small"
-                              aria-label={`View ${user.name}`}
-                            >
-                              View
-                            </Link>
-                            <MoreMenu
-                              label={`More actions for ${user.name}`}
-                              items={[
-                                { label: "Edit", onSelect: () => startEdit(user) },
-                                {
-                                  label: "Delete",
-                                  danger: true,
-                                  onSelect: () => setPendingDelete({ id: user.id, name: user.name }),
-                                },
-                              ]}
-                            />
-                          </>
-                        )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })
+                paged.map((user) => (
+                  <tr key={user.id}>
+                    <td className="adm-table__lead">
+                      <strong>{user.name}</strong>
+                      {user.realEmail ? (
+                        <span className="adm-muted adm-block adm-small adm-break">{user.realEmail}</span>
+                      ) : null}
+                      {user.balanceDiffers ? (
+                        <span className="adm-block">
+                          <StatusBadge tone="warning">Balance differs from log</StatusBadge>
+                        </span>
+                      ) : null}
+                    </td>
+                    <td data-label="Username">{user.username || "—"}</td>
+                    <td data-label="Barangay">
+                      {user.barangay ? user.barangay : <StatusBadge tone="warning">Missing</StatusBadge>}
+                    </td>
+                    <td data-label="Bottles" className="adm-num">
+                      {user.recycledItemCount ?? 0}
+                    </td>
+                    <td data-label="Plastic" className="adm-num">
+                      {formatKg(user.totalRecycledWeightKg)}
+                    </td>
+                    <td data-label="Balance" className="adm-num">
+                      {formatKg(user.weightKg)}
+                    </td>
+                    <td data-label="Last activity">
+                      {user.lastActivity ? (
+                        <span title={formatDateTime(user.lastActivity)}>{formatRelative(user.lastActivity, now)}</span>
+                      ) : (
+                        <span className="adm-muted">None yet</span>
+                      )}
+                    </td>
+                    <td className="adm-table__actions">
+                      <div className="adm-row-actions">
+                        <Link
+                          to={`/admin/users/${user.id}`}
+                          className="adm-btn adm-btn--secondary adm-btn--small"
+                          aria-label={`View ${user.name}`}
+                        >
+                          View
+                        </Link>
+                        <MoreMenu
+                          label={`More actions for ${user.name}`}
+                          items={[
+                            {
+                              label: "Edit details",
+                              icon: Pencil,
+                              onSelect: () => navigate(`/admin/users/${user.id}?edit=details`),
+                            },
+                            {
+                              label: "Delete",
+                              icon: Trash2,
+                              danger: true,
+                              onSelect: () => setPendingDelete({ id: user.id, name: user.name }),
+                            },
+                          ]}
+                        />
+                      </div>
+                    </td>
+                  </tr>
+                ))
               )}
             </tbody>
           </table>
@@ -424,7 +393,7 @@ export default function AdminUsersPage() {
           danger
           busy={deleting}
           onConfirm={confirmDelete}
-          onCancel={() => (deleting ? null : setPendingDelete(null))}
+          onCancel={() => setPendingDelete(null)}
         >
           <p>
             Their resident profile is removed, so their login can no longer see any data. Their past
@@ -435,85 +404,90 @@ export default function AdminUsersPage() {
       ) : null}
 
       {showCreateForm ? (
-        <div className="modal-overlay" role="presentation" onClick={() => setShowCreateForm(false)}>
-          <div
-            className="modal-card household-create-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="household-create-title"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <div className="modal-header">
-              <h2 className="card-title" id="household-create-title">
-                Add resident
-              </h2>
-              <button type="button" className="adm-btn adm-btn--secondary" onClick={() => setShowCreateForm(false)}>
-                Close
+        <AdminDialog title="Add resident" onClose={closeCreateForm} busy={creating} wide>
+          <form className="adm-form adm-form--grid" onSubmit={handleCreateUser}>
+            <label className="adm-field">
+              <span>Full name</span>
+              <input
+                className="adm-input"
+                value={newUser.name}
+                onChange={(event) => setNewUser((prev) => ({ ...prev, name: event.target.value }))}
+                autoComplete="off"
+                required
+              />
+            </label>
+            <label className="adm-field">
+              <span>Barangay</span>
+              <select
+                className="adm-input"
+                value={newUser.barangay}
+                onChange={(event) => setNewUser((prev) => ({ ...prev, barangay: event.target.value }))}
+                required
+              >
+                <option value="">Select barangay</option>
+                {tibiaoBarangays.map((barangay) => (
+                  <option key={barangay} value={barangay}>
+                    {barangay}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="adm-field">
+              <label htmlFor="new-username">Username</label>
+              <input
+                id="new-username"
+                className="adm-input"
+                type="text"
+                value={newUser.username}
+                onChange={(event) =>
+                  setNewUser((prev) => ({ ...prev, username: event.target.value.toLowerCase() }))
+                }
+                placeholder="e.g. juan.delacruz"
+                pattern="[a-z0-9][a-z0-9._\-]{2,29}"
+                title={USERNAME_RULES}
+                autoCapitalize="none"
+                autoComplete="off"
+                spellCheck={false}
+                aria-describedby="new-username-hint"
+                required
+              />
+              <small id="new-username-hint" className="adm-muted adm-small">
+                {USERNAME_RULES}
+              </small>
+            </div>
+            <div className="adm-field">
+              <label htmlFor="new-password">Password</label>
+              <input
+                id="new-password"
+                className="adm-input"
+                type="text"
+                minLength={6}
+                autoComplete="new-password"
+                spellCheck={false}
+                value={newUser.password}
+                onChange={(event) => setNewUser((prev) => ({ ...prev, password: event.target.value }))}
+                aria-describedby="new-password-hint"
+                required
+              />
+              <small id="new-password-hint" className="adm-muted adm-small">
+                At least 6 characters. Shown so you can read it out to the resident.
+              </small>
+            </div>
+            {createError ? (
+              <p className="adm-error adm-form__full" role="alert">
+                {createError}
+              </p>
+            ) : null}
+            <div className="adm-form__actions adm-form__full">
+              <button type="button" className="adm-btn adm-btn--secondary" onClick={closeCreateForm} disabled={creating}>
+                Cancel
+              </button>
+              <button className="adm-btn adm-btn--primary" type="submit" disabled={creating}>
+                {creating ? "Creating account…" : "Create account"}
               </button>
             </div>
-
-            <form className="split-grid" onSubmit={handleCreateUser}>
-              <label>
-                Name
-                <input
-                  className="input-field"
-                  value={newUser.name}
-                  onChange={(event) => setNewUser((prev) => ({ ...prev, name: event.target.value }))}
-                  required
-                />
-              </label>
-              <label>
-                Username
-                <input
-                  className="input-field"
-                  type="text"
-                  value={newUser.username}
-                  onChange={(event) =>
-                    setNewUser((prev) => ({ ...prev, username: event.target.value.toLowerCase() }))
-                  }
-                  placeholder="e.g. juan.delacruz"
-                  pattern="[a-z0-9][a-z0-9._\-]{2,29}"
-                  title={USERNAME_RULES}
-                  autoCapitalize="none"
-                  autoComplete="off"
-                  spellCheck={false}
-                  required
-                />
-              </label>
-              <label className="split-grid__full">
-                Barangay
-                <select
-                  className="input-field"
-                  value={newUser.barangay}
-                  onChange={(event) => setNewUser((prev) => ({ ...prev, barangay: event.target.value }))}
-                  required
-                >
-                  <option value="">Select barangay</option>
-                  {tibiaoBarangays.map((barangay) => (
-                    <option key={barangay} value={barangay}>
-                      {barangay}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="split-grid__full">
-                Password (at least 6 characters)
-                <input
-                  className="input-field"
-                  type="text"
-                  minLength={6}
-                  autoComplete="new-password"
-                  value={newUser.password}
-                  onChange={(event) => setNewUser((prev) => ({ ...prev, password: event.target.value }))}
-                  required
-                />
-              </label>
-              <button className="adm-btn adm-btn--primary split-grid__full" type="submit">
-                Save resident
-              </button>
-            </form>
-          </div>
-        </div>
+          </form>
+        </AdminDialog>
       ) : null}
     </div>
   );

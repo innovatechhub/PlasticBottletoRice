@@ -7,11 +7,43 @@ export const LOW_RICE_KG = 20;
 // Share of bottle capacity that counts as nearly full / full.
 export const STORAGE_WARNING_RATIO = 0.9;
 
+// Redemptions a resident's app reported as not confirmed by the bin, that no admin has
+// refunded or marked as received yet. Newest first.
+export function unconfirmedDispenses({ transactions, notifications = [] }) {
+  const byId = new Map(transactions.map((tx) => [tx.id, tx]));
+  const seen = new Set();
+  const items = [];
+  notifications.forEach((notification) => {
+    if (notification.type !== "dispense" || !notification.transactionId) return;
+    const tx = byId.get(notification.transactionId);
+    if (!tx || seen.has(tx.id) || tx.status === "declined" || tx.dispenseConfirmed) return;
+    seen.add(tx.id);
+    items.push({ tx, binId: notification.binId || "", reportedAt: notification.createdAt });
+  });
+  return items;
+}
+
 // Problems the dashboard's "Needs attention" panel lists, most severe first.
 // severity: critical | warning | info
-export function buildAlerts({ system, users, transactions, now = Date.now() }) {
+export function buildAlerts({ system, users, transactions, notifications = [], now = Date.now() }) {
   const alerts = [];
   const residents = users.filter((u) => u.role === "user");
+
+  const dispenses = unconfirmedDispenses({ transactions, notifications });
+  if (dispenses.length > 0) {
+    const names = [...new Set(dispenses.map((item) => item.tx.userName))];
+    alerts.push({
+      id: "dispense-unconfirmed",
+      severity: "critical",
+      title:
+        dispenses.length === 1
+          ? `${names[0]}'s rice wasn't confirmed by the bin`
+          : `${dispenses.length} rice dispenses weren't confirmed by the bin`,
+      detail: "Their balance was already reduced. Refund it if no rice came out, or mark it received.",
+      to: "/admin/logs?type=redeem",
+      linkLabel: "Review in Logs",
+    });
+  }
 
   const rice = Number(system.riceStock) || 0;
   if (rice <= 0) {
@@ -51,17 +83,8 @@ export function buildAlerts({ system, users, transactions, now = Date.now() }) {
             linkLabel: "Open Hardware",
           });
         });
-      const missing = components.filter((item) => item.state === "nodata");
-      if (missing.length > 0) {
-        alerts.push({
-          id: `missing-${binId}`,
-          severity: "info",
-          title: `${binId} sends no ${missing.map((item) => item.name.toLowerCase()).join(", ")} reading`,
-          detail: "The bin is online but does not report these parts.",
-          to: "/admin/hardware",
-          linkLabel: "Open Hardware",
-        });
-      }
+      // Parts the firmware never reports are listed on the Hardware page, not here:
+      // nothing an admin does today would clear them.
       return;
     }
     const summary = binStatusSummary(status, binId, now);

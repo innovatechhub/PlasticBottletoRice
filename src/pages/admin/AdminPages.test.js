@@ -23,6 +23,9 @@ const actions = {
   updateUser: jest.fn(),
   addUser: jest.fn(),
   addBin: jest.fn(),
+  restockRice: jest.fn(),
+  clearBottleStorage: jest.fn(),
+  adjustBalance: jest.fn(),
   declineRedemption: jest.fn(),
   markNotificationRead: jest.fn(),
   markAllNotificationsRead: jest.fn(),
@@ -100,6 +103,25 @@ describe("dashboard", () => {
     expect(screen.getByText("Rice is out of stock")).toBeInTheDocument();
   });
 
+  test("the activity charts follow the chosen date range", () => {
+    renderAt(<AdminDashboardPage />);
+    const activity = screen.getByRole("region", { name: "Activity" });
+    expect(within(activity).getByRole("button", { name: "14 days" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(activity).getByText("Bottles saved per day")).toBeInTheDocument();
+
+    fireEvent.click(within(activity).getByRole("button", { name: "7 days" }));
+    expect(within(activity).getByRole("button", { name: "7 days" })).toHaveAttribute("aria-pressed", "true");
+    // Jake saved 2 bottles three days ago; the 4 from 40 days ago are outside.
+    expect(within(activity).getByText("2 bottles")).toBeInTheDocument();
+
+    fireEvent.click(within(activity).getByRole("button", { name: "90 days" }));
+    expect(within(activity).getByText("6 bottles")).toBeInTheDocument();
+
+    fireEvent.click(within(activity).getByRole("button", { name: "Custom" }));
+    expect(within(activity).getByLabelText("From")).toBeInTheDocument();
+    expect(within(activity).getByLabelText("To")).toBeInTheDocument();
+  });
+
   test("shows the data check with all three sources", () => {
     renderAt(<AdminDashboardPage />);
     const check = screen.getByRole("region", { name: "Data check" });
@@ -171,10 +193,24 @@ describe("residents", () => {
     expect(screen.getByText("Showing 2 of 2")).toBeInTheDocument();
   });
 
+  test("Add resident shows its error inside the dialog and keeps what was typed", async () => {
+    actions.addUser.mockResolvedValue({ ok: false, error: "That username is already taken." });
+    renderAt(<AdminUsersPage />);
+    fireEvent.click(screen.getByRole("button", { name: "Add resident" }));
+    const dialog = screen.getByRole("dialog", { name: "Add resident" });
+    expect(within(dialog).getByLabelText("Full name")).toHaveFocus();
+    fireEvent.change(within(dialog).getByLabelText("Full name"), { target: { value: "Rosa Lim" } });
+    fireEvent.submit(within(dialog).getByLabelText("Full name").closest("form"));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("That username is already taken.");
+    expect(within(dialog).getByLabelText("Full name")).toHaveValue("Rosa Lim");
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: "Add resident" })).not.toBeInTheDocument();
+  });
+
   test("the More menu works from the keyboard", () => {
     renderAt(<AdminUsersPage />);
     fireEvent.click(screen.getByRole("button", { name: "More actions for Ana Cruz" }));
-    const edit = screen.getByRole("menuitem", { name: "Edit" });
+    const edit = screen.getByRole("menuitem", { name: "Edit details" });
     expect(edit).toHaveFocus();
     fireEvent.keyDown(edit, { key: "ArrowDown" });
     expect(screen.getByRole("menuitem", { name: "Delete" })).toHaveFocus();
@@ -193,6 +229,25 @@ describe("resident profile", () => {
     expect(screen.getByRole("button", { name: "Copy" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Download PNG" })).toBeInTheDocument();
     expect(screen.getByText(/\/login\?hid=u1$/)).toBeInTheDocument();
+  });
+
+  test("adjusts a balance with a reason instead of editing it silently", async () => {
+    actions.adjustBalance.mockResolvedValue({ ok: true });
+    renderAt(<AdminUserViewPage />, { path: "/admin/users/:userId", route: "/admin/users/u1" });
+    fireEvent.click(screen.getByRole("button", { name: "Adjust balance" }));
+    fireEvent.click(screen.getByLabelText("Remove from balance"));
+    fireEvent.change(screen.getByLabelText("Amount (kg)"), { target: { value: "0.1" } });
+    fireEvent.change(screen.getByLabelText("Reason"), { target: { value: "Counted twice" } });
+    expect(screen.getByText("Balance goes from 203 g to 103 g.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Save adjustment" }));
+    expect(actions.adjustBalance).toHaveBeenCalledWith("u1", { deltaKg: -0.1, reason: "Counted twice" });
+    expect(await screen.findByRole("status")).toHaveTextContent("Balance reduced by 100 g.");
+  });
+
+  test("opens the details form straight away from Edit details", () => {
+    renderAt(<AdminUserViewPage />, { path: "/admin/users/:userId", route: "/admin/users/u1?edit=details" });
+    expect(screen.getByRole("form", { name: "Edit details" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Name")).toHaveValue("Jake Reyes");
   });
 
   test("says when a resident doesn't exist", () => {
@@ -217,13 +272,31 @@ describe("logs", () => {
     expect(screen.getByText("2 bottles at bin_001")).toBeInTheDocument();
   });
 
-  test("Decline is unchanged: it asks first and does nothing if cancelled", () => {
-    const confirm = jest.spyOn(window, "confirm").mockReturnValue(false);
+  test("Refund asks first in a dialog, and does nothing if cancelled", () => {
     renderAt(<AdminLogsPage />);
-    fireEvent.click(screen.getByRole("button", { name: /Decline redemption by Jake Reyes/ }));
-    expect(confirm).toHaveBeenCalledWith("Decline this redemption and refund the household?");
+    fireEvent.click(screen.getByRole("button", { name: /Refund redemption by Jake Reyes/ }));
+    const dialog = screen.getByRole("alertdialog", { name: /Refund Jake Reyes/ });
+    expect(within(dialog).getByRole("button", { name: "Cancel" })).toHaveFocus();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(actions.declineRedemption).not.toHaveBeenCalled();
-    confirm.mockRestore();
+  });
+
+  test("Refund passes the reason the resident will see", async () => {
+    renderAt(<AdminLogsPage />);
+    fireEvent.click(screen.getByRole("button", { name: /Refund redemption by Jake Reyes/ }));
+    fireEvent.change(screen.getByLabelText(/Reason/), { target: { value: "The bin jammed" } });
+    fireEvent.click(screen.getByRole("button", { name: "Refund to balance" }));
+    expect(actions.declineRedemption).toHaveBeenCalledWith("t3", "The bin jammed");
+    expect(await screen.findByRole("status")).toHaveTextContent("Refunded 50 g to Jake Reyes");
+  });
+
+  test("a dispense the bin never confirmed is flagged with both choices", () => {
+    const data = makeData({
+      notifications: [{ id: "n1", type: "dispense", transactionId: "t3", binId: "bin_001", createdAt: ago(5) }],
+    });
+    renderAt(<AdminLogsPage />, { data });
+    expect(screen.getByText("Not confirmed by bin")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Rice received by Jake Reyes/ })).toBeInTheDocument();
   });
 
   test("shows an empty state", () => {
@@ -234,6 +307,19 @@ describe("logs", () => {
 });
 
 describe("hardware and storage", () => {
+  test("Add bin opens a dialog from the Bins header and shows errors inside it", async () => {
+    actions.addBin.mockResolvedValue({ ok: false, error: "A bin called bin_001 already exists." });
+    renderAt(<AdminHardwarePage />);
+    expect(screen.queryByRole("region", { name: "Add a bin" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Add bin" }));
+    const dialog = screen.getByRole("dialog", { name: "Add a bin" });
+    expect(within(dialog).getByLabelText("Bin ID")).toHaveFocus();
+    fireEvent.change(within(dialog).getByLabelText("Bin ID"), { target: { value: "bin_001" } });
+    fireEvent.submit(within(dialog).getByLabelText("Bin ID").closest("form"));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("already exists");
+    expect(actions.addBin).toHaveBeenCalledWith("bin_001", "", "", "");
+  });
+
   test("a bin with no status update says so, with a next step", () => {
     renderAt(<AdminHardwarePage />);
     expect(screen.getAllByText("No data").length).toBeGreaterThan(0);
@@ -252,14 +338,32 @@ describe("hardware and storage", () => {
     expect(screen.getAllByText("Last known").length).toBeGreaterThan(0);
   });
 
-  test("storage separates the estimated count from sensor readings and flags out of stock", () => {
+  test("storage flags out of stock and says the bottle count is estimated", () => {
     const data = makeData();
     data.system.riceStock = 0;
-    data.system.hardwareBins = { bin_001: { updatedAt: ago(1), bottleLevelPercent: 30 } };
     renderAt(<AdminStoragePage />, { data });
     expect(screen.getAllByText("Out of stock").length).toBeGreaterThan(0);
     expect(screen.getByText(/Estimated: counted from saved bottles/)).toBeInTheDocument();
-    expect(screen.getByText("Live")).toBeInTheDocument();
+  });
+
+  test("records a rice restock and shows the new stock", async () => {
+    actions.restockRice.mockResolvedValue({ ok: true });
+    renderAt(<AdminStoragePage />);
+    fireEvent.click(screen.getByRole("button", { name: "Record restock" }));
+    fireEvent.change(screen.getByLabelText("Rice added (kg)"), { target: { value: "25" } });
+    expect(screen.getByText("Stock goes from 12 kg to 37 kg.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Add to stock" }));
+    expect(actions.restockRice).toHaveBeenCalledWith(25);
+    expect(await screen.findByRole("status")).toHaveTextContent("Added 25 kg of rice.");
+  });
+
+  test("asks before resetting the bottle count", async () => {
+    actions.clearBottleStorage.mockResolvedValue({ ok: true });
+    renderAt(<AdminStoragePage />);
+    fireEvent.click(screen.getByRole("button", { name: "Mark bottles collected" }));
+    fireEvent.click(screen.getByRole("button", { name: "Reset to 0" }));
+    expect(actions.clearBottleStorage).toHaveBeenCalledTimes(1);
+    expect(await screen.findByRole("status")).toHaveTextContent("Bottle count reset to 0.");
   });
 });
 

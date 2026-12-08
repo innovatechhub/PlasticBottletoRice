@@ -45,7 +45,7 @@ test("adds up bottles, plastic and rice from the resident's own activity", () =>
   const value = (term) => screen.getByText(term).nextElementSibling;
   expect(value("Bottles")).toHaveTextContent("3");
   expect(value("Recycled")).toHaveTextContent("120 g");
-  expect(value("Rice earned")).toHaveTextContent("500 g");
+  expect(value("Rice received")).toHaveTextContent("500 g");
 });
 
 test("measures progress to the smallest redeem amount, 500 g, for a first rice", () => {
@@ -95,23 +95,25 @@ test("starts no session on its own", () => {
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
 
-test("opens a session from the Insert Bottle button on the page", () => {
+test("opens a session from the Insert bottles button on the page", () => {
   setup({ balanceKg: 0.6, transactions: [bottleTx] });
-  fireEvent.click(screen.getByRole("button", { name: "Insert Bottle" }));
+  fireEvent.click(screen.getByRole("button", { name: "Insert bottles" }));
   expect(screen.getByRole("dialog")).toHaveTextContent("Session for bin_001");
-  expect(screen.getByRole("button", { name: "Insert Bottle" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Insert bottles" })).toBeDisabled();
 });
 
 test("explains when no bin is set up", () => {
   setup({ bins: {} });
-  fireEvent.click(screen.getByRole("button", { name: "Insert Bottle" }));
+  fireEvent.click(screen.getByRole("button", { name: "Insert bottles" }));
   expect(screen.getByRole("alert")).toHaveTextContent("No bins are set up yet");
 });
 
-test("asks which bin when there are several, and rejects unknown IDs", () => {
-  setup({ bins: { bin_001: {}, bin_002: {} } });
-  fireEvent.click(screen.getByRole("button", { name: "Insert Bottle" }));
-  fireEvent.change(screen.getByLabelText(/Bin ID/), { target: { value: "bin_009" } });
-  fireEvent.click(screen.getByRole("button", { name: "Connect to bin" }));
-  expect(screen.getByRole("alert")).toHaveTextContent("There is no bin called bin_009");
+test("asks which bin when there are several, as a list to tap, using place names", () => {
+  setup({ bins: { bin_001: { location: "Poblacion chapel" }, bin_002: {} } });
+  fireEvent.click(screen.getByRole("button", { name: "Insert bottles" }));
+  const picker = screen.getByRole("dialog", { name: "Which bin are you at?" });
+  expect(within(picker).queryByRole("textbox")).not.toBeInTheDocument();
+  expect(within(picker).getByRole("button", { name: /Poblacion chapel/ })).toBeInTheDocument();
+  fireEvent.click(within(picker).getByRole("button", { name: /Bin 002/ }));
+  expect(screen.getByRole("dialog")).toHaveTextContent("Session for bin_002");
 });

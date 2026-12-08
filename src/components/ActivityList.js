@@ -20,8 +20,22 @@ function describe(item) {
   if (item.type === "redeem") {
     const kg = Math.abs(Number(item.riceDeltaKg) || Number(item.kgDelta) || 0);
     return item.status === "declined"
-      ? { kind: "rice", label: "Redemption declined", amount: formatKg(kg), note: "Refunded" }
+      ? {
+          kind: "rice",
+          label: "Redemption refunded",
+          amount: formatKg(kg),
+          note: item.declineReason ? `Refunded: ${item.declineReason}` : "Refunded to your balance",
+        }
       : { kind: "rice", label: "Rice redeemed", amount: formatKgChange(-kg) };
+  }
+  if (item.type === "adjust") {
+    return {
+      kind: "other",
+      label: "Balance adjusted by admin",
+      amount: formatKgChange(item.kgDelta),
+      gained: Number(item.kgDelta) > 0,
+      note: item.details,
+    };
   }
   return { kind: "other", label: "Balance change", amount: formatKgChange(item.kgDelta) };
 }

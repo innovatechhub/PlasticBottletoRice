@@ -1,31 +1,71 @@
 import { useId } from "react";
+import {
+  CircleCheck,
+  CircleDashed,
+  Inbox,
+  Info,
+  OctagonAlert,
+  Recycle,
+  Scale,
+  Settings,
+  TriangleAlert,
+  Undo2,
+  Wheat,
+} from "lucide-react";
 import { formatDateTime, formatRelative } from "../../utils/format";
 
 // Status badges always pair the colour with a word and a shape, never colour alone.
 // tone: good | warning | critical | neutral | info
-const TONE_ICON = { good: "●", warning: "▲", critical: "■", neutral: "○", info: "●" };
+const TONE_ICON = {
+  good: CircleCheck,
+  info: Info,
+  warning: TriangleAlert,
+  critical: OctagonAlert,
+  neutral: CircleDashed,
+};
 
-export function StatusBadge({ tone = "neutral", children }) {
+// `icon` swaps the tone's shape for a subject icon (transaction types).
+export function StatusBadge({ tone = "neutral", icon, children }) {
+  const Icon = icon || TONE_ICON[tone] || CircleDashed;
   return (
     <span className={`adm-status adm-status--${tone}`}>
-      <span className="adm-status__icon" aria-hidden="true">
-        {TONE_ICON[tone]}
-      </span>
+      <Icon />
       {children}
     </span>
   );
 }
 
 export function TypeBadge({ tx }) {
-  if (tx.type === "bottle") return <StatusBadge tone="good">Bottles</StatusBadge>;
-  if (tx.type === "redeem") {
-    return tx.status === "declined" ? (
-      <StatusBadge tone="neutral">Redemption, declined</StatusBadge>
-    ) : (
-      <StatusBadge tone="info">Redemption</StatusBadge>
+  if (tx.type === "bottle") {
+    return (
+      <StatusBadge tone="good" icon={Recycle}>
+        Bottles
+      </StatusBadge>
     );
   }
-  return <StatusBadge tone="neutral">System</StatusBadge>;
+  if (tx.type === "redeem") {
+    return tx.status === "declined" ? (
+      <StatusBadge tone="neutral" icon={Undo2}>
+        Redemption, refunded
+      </StatusBadge>
+    ) : (
+      <StatusBadge tone="info" icon={Wheat}>
+        Redemption
+      </StatusBadge>
+    );
+  }
+  if (tx.type === "adjust") {
+    return (
+      <StatusBadge tone="warning" icon={Scale}>
+        Adjustment
+      </StatusBadge>
+    );
+  }
+  return (
+    <StatusBadge tone="neutral" icon={Settings}>
+      System
+    </StatusBadge>
+  );
 }
 
 export function AdminSection({ title, description, actions, id, children, className = "" }) {
@@ -77,7 +117,12 @@ export function EmptyRow({ colSpan, children }) {
   return (
     <tr>
       <td colSpan={colSpan} className="adm-table__empty">
-        {children}
+        <div className="adm-empty">
+          <span className="adm-empty__icon" aria-hidden="true">
+            <Inbox />
+          </span>
+          <div>{children}</div>
+        </div>
       </td>
     </tr>
   );

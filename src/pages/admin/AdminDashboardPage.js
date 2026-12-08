@@ -1,7 +1,20 @@
 import { useMemo } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
+import {
+  ArrowRight,
+  Info,
+  OctagonAlert,
+  Package,
+  Recycle,
+  ShoppingBasket,
+  Trash2,
+  TriangleAlert,
+  Users,
+  Wheat,
+} from "lucide-react";
 import { useData } from "../../app/DataContext";
-import { buildAlerts } from "../../admin/alerts";
+import { activitySeries, dayKey, RANGES, resolveRange } from "../../admin/activity";
+import { buildAlerts, LOW_RICE_KG } from "../../admin/alerts";
 import { getBinStatus } from "../../admin/binStatus";
 import { counterCheck, ledgerByResident } from "../../admin/ledger";
 import useNow from "../../admin/useNow";
@@ -13,76 +26,108 @@ import {
   TypeBadge,
 } from "../../components/admin/AdminUI";
 import DailyBarChart from "../../components/admin/DailyBarChart";
-import { formatDate, formatDateTime, formatKg, formatKgChange, toDate } from "../../utils/format";
+import { formatDate, formatDateTime, formatKg, formatKgChange } from "../../utils/format";
 
-const CHART_DAYS = 14;
-// Validated chart colours (green for bottles, rice amber for redemptions).
-const CHART_COLORS = { bottles: "#236b35", rice: "#b7791f" };
-const SEVERITY_TONE = { critical: "critical", warning: "warning", info: "info" };
+// Chart colours: the primary green for bottles, rice amber for redemptions.
+const CHART_COLORS = { bottles: "#176b3a", rice: "#c2841a" };
+const SEVERITY_ICON = { critical: OctagonAlert, warning: TriangleAlert, info: Info };
 const SEVERITY_LABEL = { critical: "Urgent", warning: "Check", info: "Info" };
 
-const dayKey = (date) =>
-  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-
-function dailySeries(transactions, now) {
-  const days = [];
-  const index = new Map();
-  for (let offset = CHART_DAYS - 1; offset >= 0; offset -= 1) {
-    const date = new Date(now);
-    date.setHours(0, 0, 0, 0);
-    date.setDate(date.getDate() - offset);
-    const key = dayKey(date);
-    index.set(key, days.length);
-    days.push({
-      key,
-      label: date.toLocaleDateString("en-US", { month: "short", day: "numeric" }),
-      longLabel: formatDate(date),
-      bottles: 0,
-      riceKg: 0,
-    });
-  }
-  transactions.forEach((tx) => {
-    const date = toDate(tx.timestamp);
-    if (!date) return;
-    const slot = index.get(dayKey(date));
-    if (slot === undefined) return;
-    if (tx.type === "bottle") days[slot].bottles += Number(tx.bottleDelta ?? tx.amount) || 0;
-    if (tx.type === "redeem" && tx.status !== "declined") {
-      days[slot].riceKg += Math.abs(Number(tx.riceDeltaKg) || 0);
-    }
-  });
-  return days;
+// Preset ranges as a tab group, plus From and To dates for Custom. Lives in the URL.
+function ActivityRange({ range, onPreset, onCustom }) {
+  const today = dayKey(new Date());
+  return (
+    <div className="adm-range">
+      <div className="adm-chips" role="group" aria-label="Date range">
+        {RANGES.map((option) => (
+          <button
+            key={option.value}
+            type="button"
+            className={`adm-chip${range.key === option.value ? " is-active" : ""}`}
+            aria-pressed={range.key === option.value}
+            onClick={() => onPreset(option.value)}
+          >
+            {option.label}
+          </button>
+        ))}
+      </div>
+      {range.key === "custom" ? (
+        <div className="adm-range__custom">
+          <label className="adm-field">
+            <span>From</span>
+            <input
+              type="date"
+              className="adm-input"
+              value={dayKey(range.from)}
+              max={dayKey(range.to)}
+              onChange={(event) => event.target.value && onCustom({ from: event.target.value })}
+            />
+          </label>
+          <label className="adm-field">
+            <span>To</span>
+            <input
+              type="date"
+              className="adm-input"
+              value={dayKey(range.to)}
+              min={dayKey(range.from)}
+              max={today}
+              onChange={(event) => event.target.value && onCustom({ to: event.target.value })}
+            />
+          </label>
+        </div>
+      ) : null}
+    </div>
+  );
 }
 
-function MetricCard({ label, scope, value, sub, tone, children }) {
+function MetricCard({ label, scope, value, sub, tone, icon: Icon, children }) {
   return (
     <div className={`adm-metric${tone ? ` adm-metric--${tone}` : ""}`}>
-      <p className="adm-metric__label">
-        {label}
-        <span className="adm-metric__scope">{scope}</span>
-      </p>
+      <div className="adm-metric__head">
+        <p className="adm-metric__label">{label}</p>
+        {Icon ? <Icon /> : null}
+      </div>
       <p className="adm-metric__value">{value}</p>
       {sub ? <p className="adm-metric__sub">{sub}</p> : null}
+      <p className="adm-metric__scope">{scope}</p>
       {children}
     </div>
   );
 }
 
 export default function AdminDashboardPage() {
-  const { users, transactions, system, syncErrors } = useData();
+  const { users, transactions, notifications = [], system, syncErrors } = useData();
   const now = useNow();
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const residents = useMemo(() => users.filter((u) => u.role === "user"), [users]);
   const alerts = useMemo(
-    () => buildAlerts({ system, users, transactions, now }),
-    [system, users, transactions, now]
+    () => buildAlerts({ system, users, transactions, notifications, now }),
+    [system, users, transactions, notifications, now]
   );
   const check = useMemo(
     () => counterCheck({ system, residents, transactions }),
     [system, residents, transactions]
   );
   const ledger = useMemo(() => ledgerByResident(transactions), [transactions]);
-  const series = useMemo(() => dailySeries(transactions, now), [transactions, now]);
+  const range = useMemo(() => resolveRange(searchParams, now), [searchParams, now]);
+  const activity = useMemo(() => activitySeries(transactions, range.from, range.to), [transactions, range]);
+  const series = activity.buckets;
+  const per = activity.weekly ? "week" : "day";
+
+  // Other query parameters (none today) are kept; only the range ones change.
+  const setRangeParams = (next) => {
+    const params = new URLSearchParams(searchParams);
+    ["range", "from", "to"].forEach((key) => params.delete(key));
+    Object.entries(next).forEach(([key, value]) => params.set(key, value));
+    setSearchParams(params, { replace: true });
+  };
+  const choosePreset = (value) =>
+    value === "custom"
+      ? setRangeParams({ range: "custom", from: dayKey(range.from), to: dayKey(range.to) })
+      : setRangeParams({ range: value });
+  const chooseCustom = (change) =>
+    setRangeParams({ range: "custom", from: dayKey(range.from), to: dayKey(range.to), ...change });
 
   const binIds = Object.keys(system.bins || {});
   const binCounts = binIds.reduce((counts, binId) => {
@@ -128,37 +173,52 @@ export default function AdminDashboardPage() {
           </p>
         ) : (
           <ul className="adm-alert-list">
-            {alerts.map((alert) => (
-              <li key={alert.id} className={`adm-alert-item adm-alert-item--${alert.severity}`}>
-                <StatusBadge tone={SEVERITY_TONE[alert.severity]}>{SEVERITY_LABEL[alert.severity]}</StatusBadge>
-                <div className="adm-alert-item__text">
-                  <strong>{alert.title}</strong>
-                  <span>{alert.detail}</span>
-                </div>
-                {alert.to.startsWith("#") ? (
-                  <a className="adm-link" href={alert.to}>
-                    {alert.linkLabel}
-                  </a>
-                ) : (
-                  <Link className="adm-link" to={alert.to}>
-                    {alert.linkLabel}
-                  </Link>
-                )}
-              </li>
-            ))}
+            {alerts.map((alert) => {
+              const Icon = SEVERITY_ICON[alert.severity];
+              return (
+                <li key={alert.id} className={`adm-alert-item adm-alert-item--${alert.severity}`}>
+                  <span className="adm-alert-item__icon" aria-hidden="true">
+                    <Icon />
+                  </span>
+                  <div className="adm-alert-item__text">
+                    <span className="adm-sr-only">{SEVERITY_LABEL[alert.severity]}:</span>
+                    <strong>{alert.title}</strong>
+                    <span>{alert.detail}</span>
+                  </div>
+                  {alert.to.startsWith("#") ? (
+                    <a className="adm-btn adm-btn--secondary adm-btn--small" href={alert.to}>
+                      {alert.linkLabel}
+                      <ArrowRight />
+                    </a>
+                  ) : (
+                    <Link className="adm-btn adm-btn--secondary adm-btn--small" to={alert.to}>
+                      {alert.linkLabel}
+                      <ArrowRight />
+                    </Link>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         )}
       </AdminSection>
 
       <div className="adm-metrics">
         <MetricCard
+          icon={Wheat}
           label="Rice stock"
           scope="Current, all bins"
           value={riceStock <= 0 ? "Out of stock" : formatKg(riceStock)}
-          tone={riceStock <= 0 ? "critical" : undefined}
-          sub={riceStock <= 0 ? "Residents can't redeem until rice is restocked." : "Available for redemptions"}
+          tone={riceStock <= 0 ? "critical" : riceStock <= LOW_RICE_KG ? "warning" : undefined}
+          sub={
+            riceStock <= 0
+              ? "Residents can't redeem until rice is restocked."
+              : riceStock <= LOW_RICE_KG
+                ? `Low: at or below ${formatKg(LOW_RICE_KG)}. Restock on the Storage page.`
+                : "Available for redemptions"
+          }
         />
-        <MetricCard label="Bins" scope="Registered" value={binIds.length}>
+        <MetricCard icon={Trash2} label="Bins" scope="Registered" value={binIds.length}>
           <p className="adm-metric__badges">
             {["online", "delayed", "offline", "nodata"]
               .filter((state) => binCounts[state])
@@ -173,6 +233,7 @@ export default function AdminDashboardPage() {
           </p>
         </MetricCard>
         <MetricCard
+          icon={Package}
           label="Bottle storage"
           scope="Estimated"
           value={`${stored} / ${capacity}`}
@@ -184,38 +245,47 @@ export default function AdminDashboardPage() {
           </div>
         </MetricCard>
         <MetricCard
+          icon={Users}
           label="Residents"
           scope="Registered now"
           value={residents.length.toLocaleString()}
           sub={`${residents.filter((u) => !u.barangay).length} without a barangay`}
         />
         <MetricCard
+          icon={Recycle}
           label="Bottles recycled"
           scope="Lifetime, stored counter"
           value={(Number(system.totalItemsRecycled) || 0).toLocaleString()}
           sub={`${formatKg(system.totalWeightRecycledKg)} of plastic`}
         />
         <MetricCard
+          icon={ShoppingBasket}
           label="Rice redeemed"
           scope="Lifetime, from log"
           value={formatKg(riceRedeemed)}
-          sub={`${redemptions.length} redemption${redemptions.length === 1 ? "" : "s"}, declined ones excluded`}
+          sub={`${redemptions.length} redemption${redemptions.length === 1 ? "" : "s"}, refunded ones excluded`}
         />
       </div>
 
       <AdminSection
-        title="Activity, last 14 days"
-        description="From the transaction log. Hover a bar for the exact value."
+        title="Activity"
+        description={`${formatDate(range.from)} to ${formatDate(range.to)}${
+          activity.weekly ? ", by week" : ""
+        }. From the transaction log. Hover a bar for the exact value.`}
+        actions={<ActivityRange range={range} onPreset={choosePreset} onCustom={chooseCustom} />}
       >
         <div className="adm-chart-grid">
           <DailyBarChart
-            title="Bottles saved per day"
+            title={`Bottles saved per ${per}`}
+            total={`${activity.totals.bottles.toLocaleString()} bottle${activity.totals.bottles === 1 ? "" : "s"}`}
             days={series.map((day) => ({ ...day, value: day.bottles }))}
             color={CHART_COLORS.bottles}
+            integer
             formatValue={(value, axis) => (axis ? String(Math.round(value)) : `${value} bottle${value === 1 ? "" : "s"}`)}
           />
           <DailyBarChart
-            title="Rice redeemed per day"
+            title={`Rice redeemed per ${per}`}
+            total={formatKg(activity.totals.riceKg)}
             days={series.map((day) => ({ ...day, value: day.riceKg }))}
             color={CHART_COLORS.rice}
             formatValue={(value) => formatKg(value)}
@@ -227,7 +297,7 @@ export default function AdminDashboardPage() {
             <table className="adm-table">
               <thead>
                 <tr>
-                  <th scope="col">Day</th>
+                  <th scope="col">{activity.weekly ? "Week" : "Day"}</th>
                   <th scope="col" className="adm-num">Bottles saved</th>
                   <th scope="col" className="adm-num">Rice redeemed</th>
                 </tr>
@@ -288,6 +358,16 @@ export default function AdminDashboardPage() {
         title="Data check"
         description="Read-only. Compares the stored counters with what the transaction log adds up to."
       >
+        <p className="adm-data-check__status">
+          {check.matches ? (
+            <StatusBadge tone="good">All three agree</StatusBadge>
+          ) : (
+            <StatusBadge tone="warning">They differ. Nothing has been changed.</StatusBadge>
+          )}
+        </p>
+        {/* Open when the figures differ; one line is enough when they agree. */}
+        <details className="adm-details" open={!check.matches}>
+          <summary>{check.matches ? "Show the figures" : "Figures"}</summary>
         <div className="adm-table-wrap">
           <table className="adm-table">
             <thead>
@@ -314,25 +394,20 @@ export default function AdminDashboardPage() {
             </tbody>
           </table>
         </div>
-        <p className="adm-section__foot">
-          {check.matches ? (
-            <StatusBadge tone="good">All three agree</StatusBadge>
-          ) : (
-            <StatusBadge tone="warning">They differ. Nothing has been changed.</StatusBadge>
-          )}
-        </p>
+        </details>
       </AdminSection>
 
       <AdminSection
         title="Recent activity"
         actions={
-          <Link className="adm-link" to="/admin/logs">
+          <Link className="adm-btn adm-btn--secondary adm-btn--small" to="/admin/logs">
             All logs
+            <ArrowRight />
           </Link>
         }
       >
         <div className="adm-table-wrap">
-          <table className="adm-table">
+          <table className="adm-table adm-table--stack">
             <thead>
               <tr>
                 <th scope="col">Date</th>
@@ -347,12 +422,14 @@ export default function AdminDashboardPage() {
               ) : (
                 recent.map((tx) => (
                   <tr key={tx.id}>
-                    <td>{formatDateTime(tx.timestamp)}</td>
-                    <td>{tx.userName}</td>
-                    <td>
+                    <td data-label="Date">{formatDateTime(tx.timestamp)}</td>
+                    <td className="adm-table__lead">{tx.userName}</td>
+                    <td data-label="Type">
                       <TypeBadge tx={tx} />
                     </td>
-                    <td className="adm-num">{tx.type === "system" ? "—" : formatKgChange(tx.kgDelta)}</td>
+                    <td data-label="Balance change" className="adm-num">
+                      {tx.type === "system" ? "—" : formatKgChange(tx.kgDelta)}
+                    </td>
                   </tr>
                 ))
               )}

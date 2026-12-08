@@ -4,13 +4,26 @@ import { useAuth } from "../../app/AuthContext";
 import { useData } from "../../app/DataContext";
 import Sheet from "../../components/Sheet";
 import { formatMonthYear } from "../../utils/format";
+import { HELP_CONTACT } from "../../utils/help";
 import { APP_URL_MISSING, householdQrValue } from "../../utils/qr";
 import useMediaQuery from "../../utils/useMediaQuery";
 
 const HELP = [
-  ["How do I earn rice?", "Insert bottles in the bin. Their weight is added to your balance."],
-  ["Why is rice out of stock?", "The bin has no rice right now. Please try again later."],
-  ["What if the bin isn't working?", "Try again, or contact your barangay admin."],
+  [
+    "How do I earn rice?",
+    "Insert clean plastic bottles at a bin, one at a time. Their weight is added to your balance: 1 kg of plastic gets you 1 kg of rice.",
+  ],
+  ["When can I redeem?", "Once your balance reaches 500 g. Home shows how much more you need."],
+  [
+    "My rice didn't come out. What now?",
+    "Your barangay admin is told automatically. If no rice came out, they refund it to your balance, and you'll see it in History.",
+  ],
+  ["Why is rice out of stock?", "The bins have no rice right now. Your balance stays safe until it's restocked."],
+  [
+    "What is my QR code for?",
+    "Scanning it with a phone camera opens the EcoRice sign-in page, so you don't have to type the address.",
+  ],
+  ["How do I change my details or password?", "Ask your barangay admin. They can update them for you."],
 ];
 
 const Icon = ({ d }) => (
@@ -116,6 +129,7 @@ export default function UserAccountPage() {
         />
       </div>
       <p className="eco-qr-view__name">{name}</p>
+      <p className="eco-status">Scan with a phone camera to open EcoRice sign-in.</p>
       {APP_URL_MISSING ? (
         <p className="eco-dev-note">
           Developer: this QR points to this computer. Set REACT_APP_PUBLIC_APP_URL before building.
@@ -125,14 +139,21 @@ export default function UserAccountPage() {
   );
 
   const helpList = (
-    <dl className="eco-faq">
-      {HELP.map(([question, answer]) => (
-        <div key={question}>
-          <dt>{question}</dt>
-          <dd>{answer}</dd>
-        </div>
-      ))}
-    </dl>
+    <>
+      <dl className="eco-faq">
+        {HELP.map(([question, answer]) => (
+          <div key={question}>
+            <dt>{question}</dt>
+            <dd>{answer}</dd>
+          </div>
+        ))}
+      </dl>
+      {HELP_CONTACT ? (
+        <p className="eco-help-contact">
+          <strong>Barangay admin:</strong> {HELP_CONTACT}
+        </p>
+      ) : null}
+    </>
   );
 
   return (
@@ -167,15 +188,7 @@ export default function UserAccountPage() {
           </button>
         </section>
       ) : (
-        <button type="button" className="eco-qr-button" onClick={() => setSheet("qr")} aria-haspopup="dialog">
-          <svg className="eco-qr-button__icon" viewBox="0 0 24 24" aria-hidden="true">
-            <path d={QR_ICON} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-          <span className="eco-row__label">My QR code</span>
-          <svg className="eco-row__chevron" viewBox="0 0 24 24" aria-hidden="true">
-            <path d={CHEVRON} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-        </button>
+        null
       )}
 
       <section className="eco-section" aria-label="Account details">
@@ -192,6 +205,7 @@ export default function UserAccountPage() {
         {/* No Change password row: residents have no change or reset flow (admins reset passwords). */}
         {isWide ? null : (
           <ul className="eco-rows eco-rows--list eco-rows--joined">
+            <ActionRow icon={QR_ICON} label="My QR code" onClick={() => setSheet("qr")} />
             <ActionRow icon={HELP_ICON} label="Help" onClick={() => setSheet("help")} />
           </ul>
         )}

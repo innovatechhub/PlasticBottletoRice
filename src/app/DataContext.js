@@ -19,6 +19,14 @@ const DataContext = createContext(null);
 
 const MIN_PASSWORD_LENGTH = 6;
 
+// Waits for a local change to reach Firestore, so a rejected write shows as an error
+// instead of a change that silently disappears.
+const withSync = async (result) => {
+  if (!result.ok) return result;
+  const syncResult = await flushWrites();
+  return syncResult.ok ? result : syncResult;
+};
+
 // Where api/admin-reset-password.js is deployed. Empty means the same origin
 // (the web app itself is hosted on Vercel).
 const ADMIN_API_URL = (process.env.REACT_APP_ADMIN_API_URL || "").replace(/\/$/, "");
@@ -172,15 +180,22 @@ export function DataProvider({ children }) {
         dataStore.finalizeBottleSession(userId, bottleWeightsKg, binId),
       updateBinAssignment: (binId, userId, userName) =>
         dataStore.updateBinAssignment(binId, userId, userName),
-      addBin: (binId, userId, userName) =>
-        dataStore.addBin(binId, userId, userName),
+      addBin: (binId, userId, userName, location) =>
+        withSync(dataStore.addBin(binId, userId, userName, location)),
+      updateBin: (binId, changes) => withSync(dataStore.updateBin(binId, changes)),
+      removeBin: (binId) => withSync(dataStore.removeBin(binId)),
       redeemRice: (userId, kgToRedeem) =>
         dataStore.redeemRice(userId, kgToRedeem),
-      declineRedemption: (transactionId) =>
-        dataStore.declineRedemption(transactionId),
+      reportUnconfirmedDispense: (details) =>
+        withSync(dataStore.reportUnconfirmedDispense(details)),
+      confirmDispense: (transactionId) => withSync(dataStore.confirmDispense(transactionId)),
+      declineRedemption: (transactionId, reason) =>
+        withSync(dataStore.declineRedemption(transactionId, reason)),
+      adjustBalance: (userId, adjustment) =>
+        withSync(dataStore.adjustBalance(userId, adjustment)),
       updateSystemConfig: (updates) => dataStore.updateSystemConfig(updates),
-      restockRice: (amountKg) => dataStore.restockRice(amountKg),
-      clearBottleStorage: () => dataStore.clearBottleStorage(),
+      restockRice: (amountKg) => withSync(dataStore.restockRice(amountKg)),
+      clearBottleStorage: () => withSync(dataStore.clearBottleStorage()),
       sendManualNotification: (payload) =>
         dataStore.sendManualNotification(payload),
       markNotificationRead: (notificationId, userId) =>

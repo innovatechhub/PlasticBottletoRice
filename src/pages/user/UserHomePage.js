@@ -1,16 +1,23 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../../app/AuthContext";
 import { useData } from "../../app/DataContext";
 import ActivityList from "../../components/ActivityList";
 import BrandMark from "../../components/BrandMark";
 import RiceBowl from "../../components/RiceBowl";
-import { formatKg } from "../../utils/format";
+import Sheet from "../../components/Sheet";
+import { formatBinName, formatKg } from "../../utils/format";
+import { motionAllowed, useCountUp } from "../../utils/motion";
 import { MIN_REDEEM_KG } from "../../utils/redeem";
 import InsertBottleSession from "./InsertBottleSession";
 
 // Phones show the first two (see resident.css); wide screens have room for all four.
 const RECENT_COUNT = 4;
+
+// The rice pours into the bowl once per app load, not on every return to Home.
+let poured = false;
+const POUR_MS = 900;
+const GAIN_MS = 1600;
 
 // Progress toward the smallest amount of rice the Redeem page offers.
 function riceProgress(balanceKg, hasRedeemed) {
@@ -30,23 +37,20 @@ export default function UserHomePage() {
 
   const availableBins = useMemo(() => Object.keys(system.bins || {}), [system.bins]);
 
-  const [binModalOpen, setBinModalOpen] = useState(false);
-  const [binInput, setBinInput] = useState("");
-  const [binError, setBinError] = useState("");
+  const [binPickerOpen, setBinPickerOpen] = useState(false);
   const [startError, setStartError] = useState("");
   const [sessionBinId, setSessionBinId] = useState("");
 
+  // The bin picker is a Sheet, which locks scrolling itself; the session needs it too.
   useEffect(() => {
-    const isModalOpen = binModalOpen || Boolean(sessionBinId);
-    document.body.classList.toggle("portal-modal-lock", isModalOpen);
+    document.body.classList.toggle("portal-modal-lock", Boolean(sessionBinId));
     return () => {
       document.body.classList.remove("portal-modal-lock");
     };
-  }, [binModalOpen, sessionBinId]);
+  }, [sessionBinId]);
 
   const openSession = (binId) => {
-    setBinModalOpen(false);
-    setBinError("");
+    setBinPickerOpen(false);
     setStartError("");
     setSessionBinId(binId);
   };
@@ -61,22 +65,7 @@ export default function UserHomePage() {
       openSession(availableBins[0]);
       return;
     }
-    setBinError("");
-    setBinModalOpen(true);
-  };
-
-  const handleBinSubmit = (event) => {
-    event.preventDefault();
-    const binId = binInput.trim();
-    if (!binId) {
-      setBinError("Enter the bin ID shown on the bin.");
-      return;
-    }
-    if (!availableBins.includes(binId)) {
-      setBinError(`There is no bin called ${binId}. Check the ID on the bin.`);
-      return;
-    }
-    openSession(binId);
+    setBinPickerOpen(true);
   };
 
   const finalizeSession = useCallback(
@@ -86,7 +75,6 @@ export default function UserHomePage() {
 
   const closeSession = useCallback(() => {
     setSessionBinId("");
-    setBinInput("");
   }, []);
 
   // Newest first, as stored.
@@ -122,12 +110,31 @@ export default function UserHomePage() {
   const recent = myTransactions.slice(0, RECENT_COUNT);
 
   const balanceKg = Number(currentUser?.weightKg || 0);
+
+  const [pour] = useState(() => !poured && motionAllowed());
+  useEffect(() => {
+    poured = true;
+  }, []);
+  const shownKg = useCountUp(balanceKg, { from: pour ? 0 : balanceKg, duration: pour ? POUR_MS : 700 });
+
+  // A balance that goes up while Home is open (bottles just saved) shows its gain.
+  const previousKg = useRef(balanceKg);
+  const [gain, setGain] = useState(null); // { id, kg }
+  useEffect(() => {
+    const delta = balanceKg - previousKg.current;
+    previousKg.current = balanceKg;
+    if (delta <= 0.0005) return undefined;
+    const id = Date.now();
+    setGain({ id, kg: delta });
+    const timer = setTimeout(() => setGain((current) => (current?.id === id ? null : current)), GAIN_MS);
+    return () => clearTimeout(timer);
+  }, [balanceKg]);
   const progress = riceProgress(balanceKg, hasRedeemed);
   const firstName = currentUser?.name?.split(" ")[0] || "";
   const isNew = myTransactions.length === 0 && balanceKg === 0;
 
   return (
-    <div className="eco-home">
+    <div className={`eco-home${pour ? " eco-home--pour" : ""}`}>
       <div className="eco-home__inner">
         <div className="eco-home__top">
           <h1 className="eco-home__greeting">{firstName ? `Hi, ${firstName}` : "Hi"}</h1>
@@ -138,17 +145,32 @@ export default function UserHomePage() {
           <p id="balance-label" className="eco-balance__label">
             Your balance
           </p>
-          <p className="eco-balance__value">{formatKg(balanceKg)}</p>
+          <p className="eco-balance__value">
+            {/* The counting number is for the eye; screen readers get the settled value. */}
+            <span className="eco-balance__num" aria-hidden="true">
+              {formatKg(shownKg)}
+              {gain ? (
+                <span key={gain.id} className="eco-gain">
+                  +{formatKg(gain.kg)}
+                </span>
+              ) : null}
+            </span>
+            <span className="eco-sr-only">{formatKg(balanceKg)}</span>
+          </p>
+          <p className="eco-sr-only" aria-live="polite">
+            {gain ? `Balance up ${formatKg(gain.kg)}, now ${formatKg(balanceKg)}.` : ""}
+          </p>
 
           <RiceBowl
             percent={progress.percent}
             full={progress.ready}
             label={`Progress to ${formatKg(MIN_REDEEM_KG)} of rice`}
             valueText={progress.text}
+            pour={pour}
           />
 
           {progress.ready ? (
-            <Link className="eco-btn eco-btn--dark eco-btn--block eco-balance__cta" to="/user/redeem">
+            <Link className="eco-btn eco-btn--soft eco-btn--block eco-balance__cta" to="/user/redeem">
               Redeem rice
             </Link>
           ) : (
@@ -161,7 +183,7 @@ export default function UserHomePage() {
             onClick={handleInsertBottleClick}
             disabled={Boolean(sessionBinId)}
           >
-            Insert Bottle
+            Insert bottles
           </button>
         </section>
 
@@ -190,7 +212,7 @@ export default function UserHomePage() {
                   <dd>{formatKg(recycledKg)}</dd>
                 </div>
                 <div>
-                  <dt>Rice earned</dt>
+                  <dt>Rice received</dt>
                   <dd>{formatKg(riceKg)}</dd>
                 </div>
               </dl>
@@ -211,51 +233,28 @@ export default function UserHomePage() {
         </div>
       </div>
 
-      {binModalOpen ? (
-        <div className="eco-sheet-backdrop">
-          <form
-            className="eco-sheet"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="bin-modal-title"
-            onSubmit={handleBinSubmit}
-          >
-            <h2 id="bin-modal-title" className="eco-sheet__title">
-              Which bin are you at?
-            </h2>
-            <label className="eco-field">
-              <span>Bin ID</span>
-              <input
-                className="eco-field__input"
-                value={binInput}
-                onChange={(e) => setBinInput(e.target.value)}
-                placeholder="e.g. bin_001"
-                autoComplete="off"
-                autoFocus
-              />
-            </label>
-            {binError ? (
-              <p className="eco-inline-error" role="alert">
-                {binError}
-              </p>
-            ) : null}
-            <div className="eco-sheet__actions">
-              <button type="submit" className="eco-btn eco-btn--primary">
-                Connect to bin
-              </button>
-              <button
-                type="button"
-                className="eco-btn eco-btn--secondary"
-                onClick={() => {
-                  setBinModalOpen(false);
-                  setBinError("");
-                }}
-              >
-                Cancel
-              </button>
-            </div>
-          </form>
-        </div>
+      {binPickerOpen ? (
+        <Sheet title="Which bin are you at?" onClose={() => setBinPickerOpen(false)}>
+          <p className="eco-status">The name is on the front of the bin.</p>
+          <ul className="eco-choice-list" aria-label="Bins">
+            {availableBins.map((binId) => {
+              const bin = system.bins?.[binId];
+              const name = formatBinName(binId, bin);
+              const hasPlace = Boolean(bin?.location || bin?.name);
+              return (
+                <li key={binId}>
+                  <button type="button" className="eco-choice" onClick={() => openSession(binId)}>
+                    <span className="eco-choice__label">{name}</span>
+                    {hasPlace ? <span className="eco-choice__meta">{binId}</span> : null}
+                    <svg className="eco-choice__chevron" viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </Sheet>
       ) : null}
 
       {sessionBinId && currentUser ? (

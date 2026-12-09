@@ -40,6 +40,9 @@ export default function UserHomePage() {
   const [binPickerOpen, setBinPickerOpen] = useState(false);
   const [startError, setStartError] = useState("");
   const [sessionBinId, setSessionBinId] = useState("");
+  // While a bottle session covers Home, Home keeps showing the balance from before it,
+  // so the rise and the gain play when the resident comes back instead of out of sight.
+  const [heldKg, setHeldKg] = useState(null);
 
   // The bin picker is a Sheet, which locks scrolling itself; the session needs it too.
   useEffect(() => {
@@ -52,6 +55,7 @@ export default function UserHomePage() {
   const openSession = (binId) => {
     setBinPickerOpen(false);
     setStartError("");
+    setHeldKg(Number(currentUser?.weightKg || 0));
     setSessionBinId(binId);
   };
 
@@ -74,6 +78,7 @@ export default function UserHomePage() {
   );
 
   const closeSession = useCallback(() => {
+    setHeldKg(null);
     setSessionBinId("");
   }, []);
 
@@ -110,26 +115,27 @@ export default function UserHomePage() {
   const recent = myTransactions.slice(0, RECENT_COUNT);
 
   const balanceKg = Number(currentUser?.weightKg || 0);
+  const displayKg = heldKg ?? balanceKg;
 
   const [pour] = useState(() => !poured && motionAllowed());
   useEffect(() => {
     poured = true;
   }, []);
-  const shownKg = useCountUp(balanceKg, { from: pour ? 0 : balanceKg, duration: pour ? POUR_MS : 700 });
+  const shownKg = useCountUp(displayKg, { from: pour ? 0 : displayKg, duration: pour ? POUR_MS : 700 });
 
-  // A balance that goes up while Home is open (bottles just saved) shows its gain.
-  const previousKg = useRef(balanceKg);
+  // A balance that goes up while Home is on screen (bottles just saved) shows its gain.
+  const previousKg = useRef(displayKg);
   const [gain, setGain] = useState(null); // { id, kg }
   useEffect(() => {
-    const delta = balanceKg - previousKg.current;
-    previousKg.current = balanceKg;
+    const delta = displayKg - previousKg.current;
+    previousKg.current = displayKg;
     if (delta <= 0.0005) return undefined;
     const id = Date.now();
     setGain({ id, kg: delta });
     const timer = setTimeout(() => setGain((current) => (current?.id === id ? null : current)), GAIN_MS);
     return () => clearTimeout(timer);
-  }, [balanceKg]);
-  const progress = riceProgress(balanceKg, hasRedeemed);
+  }, [displayKg]);
+  const progress = riceProgress(displayKg, hasRedeemed);
   const firstName = currentUser?.name?.split(" ")[0] || "";
   const isNew = myTransactions.length === 0 && balanceKg === 0;
 

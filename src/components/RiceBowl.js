@@ -12,6 +12,17 @@ export default function RiceBowl({ percent, full, label, valueText, pour = false
   const fullAtMount = useRef(full);
   const heapRises = pour || (full && !fullAtMount.current);
 
+  // Steam loops only while the bowl is on screen.
+  const bowlRef = useRef(null);
+  const [onScreen, setOnScreen] = useState(true);
+  useEffect(() => {
+    const bowl = bowlRef.current;
+    if (!bowl || typeof IntersectionObserver === "undefined") return undefined;
+    const observer = new IntersectionObserver(([entry]) => setOnScreen(entry.isIntersecting));
+    observer.observe(bowl);
+    return () => observer.disconnect();
+  }, []);
+
   useEffect(() => {
     if (shown === level) return undefined;
     if (!motionAllowed()) {
@@ -33,7 +44,8 @@ export default function RiceBowl({ percent, full, label, valueText, pour = false
 
   return (
     <div
-      className={`eco-bowl${pour ? " eco-bowl--pour" : ""}`}
+      ref={bowlRef}
+      className={`eco-bowl${pour ? " eco-bowl--pour" : ""}${onScreen ? "" : " is-paused"}`}
       role="progressbar"
       aria-valuemin={0}
       aria-valuemax={100}
@@ -41,6 +53,16 @@ export default function RiceBowl({ percent, full, label, valueText, pour = false
       aria-valuetext={valueText}
       aria-label={label}
     >
+      {/* Warm rice steams: three soft wisps rising on a loop. */}
+      {level > 0 ? (
+        <span className="eco-steam" aria-hidden="true">
+          {[0, 1, 2].map((wisp) => (
+            <svg key={wisp} className="eco-steam__wisp" viewBox="0 0 16 56">
+              <path d="M8 54c-6-7 6-12 0-19s6-12 0-19 4-9 0-14" />
+            </svg>
+          ))}
+        </span>
+      ) : null}
       {full ? <span className={`eco-bowl__heap eco-rice${heapRises ? " eco-bowl__heap--rise" : ""}`} /> : null}
       <span className="eco-bowl__body">
         {/* Full height, moved down by what is missing: rice rises without stretching its grains. */}

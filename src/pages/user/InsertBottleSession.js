@@ -8,6 +8,7 @@ import {
   writeBinCommand,
 } from "../../services/cloudSync";
 import { formatBinName, formatKg } from "../../utils/format";
+import { useCountUp } from "../../utils/motion";
 
 const SESSION_SECONDS = 60;
 // The bin checks for commands about every 5 s; allow a few missed checks.
@@ -24,6 +25,49 @@ const withTimeout = (promise, ms) =>
 const STEPS = ["Connect", "Insert", "Save"];
 
 const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
+
+// The bin's slot with a bottle above it. While the bin waits, the bottle keeps
+// nudging toward the slot; each accepted bottle drops in and its weight floats up.
+function BinDrop({ count, lastKg }) {
+  const bottle = (
+    <svg viewBox="0 0 24 48">
+      <rect className="eco-drop__cap" x="8.5" y="1" width="7" height="5" rx="1.5" />
+      <path
+        className="eco-drop__body"
+        d="M9.5 6h5v3.5c0 1.6 4.5 3.6 4.5 7.8V43a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4V17.3c0-4.2 4.5-6.2 4.5-7.8V6Z"
+      />
+      <rect className="eco-drop__label" x="5" y="24" width="14" height="8" />
+    </svg>
+  );
+  return (
+    <div className="eco-drop" aria-hidden="true">
+      <span className="eco-drop__chute">
+        <span key={`hint-${count}`} className={`eco-drop__bottle eco-drop__bottle--hint${count > 0 ? " is-after-drop" : ""}`}>
+          {bottle}
+        </span>
+        {count > 0 ? (
+          <span key={`fall-${count}`} className="eco-drop__bottle eco-drop__bottle--fall">
+            {bottle}
+          </span>
+        ) : null}
+      </span>
+      <span key={`slot-${count}`} className={`eco-drop__slot${count > 0 ? " is-gulping" : ""}`} />
+      {count > 0 && lastKg > 0 ? (
+        <span key={`gain-${count}`} className="eco-drop__gain">
+          +{formatKg(lastKg)}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
+// Drawn status marks instead of text glyphs, so they match the rest of the icons.
+const STATUS_PATHS = {
+  success: <path className="eco-status-check" d="M5 12.5l4.5 4.5L19 7.5" />,
+  error: <path d="M12 7v6M12 17h.01" />,
+  warning: <path d="M12 7v6M12 17h.01" />,
+  neutral: <path d="M7 12h10" />,
+};
 
 // Phases: connecting | active | saving | saved | unconfirmed | ended | noResponse | failed
 export default function InsertBottleSession({ binId, user, onFinalize, onClose }) {
@@ -284,6 +328,9 @@ export default function InsertBottleSession({ binId, user, onFinalize, onClose }
 
   const count = bottles.length;
   const totalKg = bottles.reduce((sum, bottle) => sum + bottle.weightKg, 0);
+  const lastKg = count > 0 ? bottles[count - 1].weightKg : 0;
+  const shownKg = useCountUp(totalKg, { duration: 500 });
+  const shownSavedKg = useCountUp(savedKg, { duration: 800 });
   const minutes = Math.floor(timerSeconds / 60);
   const seconds = String(timerSeconds % 60).padStart(2, "0");
   const live = phase === "connecting" || phase === "active";
@@ -373,12 +420,17 @@ export default function InsertBottleSession({ binId, user, onFinalize, onClose }
         </div>
 
         <div className="eco-insert__body">
-          {phase === "active" ? null : (
+          {phase === "active" ? (
+            <BinDrop count={count} lastKg={lastKg} />
+          ) : (
             <span className={`eco-sheet__status eco-sheet__status--${view.tone}`} aria-hidden="true">
-              {view.tone === "busy" ? <span className="eco-spinner" /> : null}
-              {view.tone === "success" ? "✓" : null}
-              {view.tone === "error" || view.tone === "warning" ? "!" : null}
-              {view.tone === "neutral" ? "–" : null}
+              {view.tone === "busy" ? (
+                <span className="eco-spinner" />
+              ) : (
+                <svg className="eco-status-icon" viewBox="0 0 24 24">
+                  {STATUS_PATHS[view.tone]}
+                </svg>
+              )}
             </span>
           )}
 
@@ -392,7 +444,7 @@ export default function InsertBottleSession({ binId, user, onFinalize, onClose }
           </h2>
 
           {phase === "saved" ? (
-            <p className="eco-sheet__amount">+{formatKg(savedKg)}</p>
+            <p className="eco-sheet__amount">+{formatKg(shownSavedKg)}</p>
           ) : null}
 
           <p id="insert-session-text" className="eco-sheet__text" aria-live="polite">
@@ -403,11 +455,13 @@ export default function InsertBottleSession({ binId, user, onFinalize, onClose }
             <dl className="eco-insert__stats">
               <div className="eco-insert__count">
                 <dt>Bottles</dt>
-                <dd>{count}</dd>
+                <dd key={count} className={count > 0 ? "eco-pop" : undefined}>
+                  {count}
+                </dd>
               </div>
               <div>
                 <dt>Weight</dt>
-                <dd>{formatKg(totalKg)}</dd>
+                <dd>{formatKg(shownKg)}</dd>
               </div>
               {phase === "active" ? (
                 <div>

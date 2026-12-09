@@ -2196,3 +2196,283 @@
   color: var(--res-ink);
   line-height: 1.5;
 }
+
+/* ===== Continuous steam over the bowl ===== */
+.eco-steam {
+  display: none;
+}
+
+.eco-steam__wisp {
+  width: 12px;
+  height: 42px;
+  fill: none;
+  stroke: #c4bba8;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* Room above the rice for the steam to rise into. */
+  .eco-bowl:has(.eco-steam) {
+    margin-top: 72px;
+  }
+
+  .eco-steam {
+    position: absolute;
+    top: -70px;
+    left: 50%;
+    translate: -50% 0;
+    display: flex;
+    align-items: flex-end;
+    gap: 16px;
+    pointer-events: none;
+  }
+
+  .eco-steam__wisp {
+    opacity: 0;
+    animation: eco-steam-rise 3.6s ease-in-out infinite;
+  }
+
+  .eco-steam__wisp:nth-child(2) {
+    height: 50px;
+    animation-delay: 1.2s;
+  }
+
+  .eco-steam__wisp:nth-child(3) {
+    animation-delay: 2.4s;
+  }
+
+  .eco-bowl.is-paused .eco-steam__wisp {
+    animation-play-state: paused;
+  }
+
+  /* After the pour, the steam starts once the rice has landed. */
+  .eco-bowl--pour .eco-steam {
+    animation: eco-fade-in 600ms ease 1.1s both;
+  }
+}
+
+@keyframes eco-steam-rise {
+  0% {
+    opacity: 0;
+    transform: translateY(12px) scaleY(0.85);
+  }
+  35% {
+    opacity: 0.7;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-16px) scaleY(1.08);
+  }
+}
+
+@keyframes eco-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* ===== Insert bottles: the bin slot and each accepted bottle ===== */
+.eco-drop {
+  position: relative;
+  width: 150px;
+  height: 128px;
+  margin-bottom: 8px;
+}
+
+/* Clips the bottle where it goes into the slot. */
+.eco-drop__chute {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 48px;
+  height: 110px;
+  overflow: hidden;
+  translate: -50% 0;
+}
+
+.eco-drop__bottle {
+  position: absolute;
+  top: 16px;
+  left: 50%;
+  width: 28px;
+  height: 56px;
+  translate: -50% 0;
+}
+
+.eco-drop__bottle svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.eco-drop__cap {
+  fill: var(--res-green);
+}
+
+.eco-drop__body {
+  fill: #e3f1f6;
+  stroke: #7fa9b9;
+  stroke-width: 1.5;
+}
+
+.eco-drop__label {
+  fill: #b9d7e2;
+}
+
+.eco-drop__bottle--fall {
+  opacity: 0;
+}
+
+/* The bin's lid with its slot. */
+.eco-drop__slot {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  width: 136px;
+  height: 36px;
+  border-radius: 14px;
+  background: var(--res-bg-soft);
+  box-shadow: inset 0 0 0 1px var(--res-border);
+  translate: -50% 0;
+}
+
+.eco-drop__slot::after {
+  content: "";
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  width: 72px;
+  height: 12px;
+  border-radius: 999px;
+  background: var(--res-ink);
+  translate: -50% 0;
+}
+
+.eco-drop__gain {
+  position: absolute;
+  top: 30px;
+  right: -14px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--res-green-soft);
+  color: var(--res-green);
+  font-size: 0.9375rem;
+  font-weight: 700;
+  white-space: nowrap;
+  animation: eco-gain-fade 1.4s ease 350ms both;
+}
+
+.eco-status-icon {
+  width: 40px;
+  height: 40px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.eco-status-check {
+  stroke-dasharray: 22;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* Waiting: the bottle keeps nudging toward the slot. */
+  .eco-drop__bottle--hint {
+    animation: eco-drop-hint 2.4s ease-in-out infinite;
+  }
+
+  /* After a drop: a new bottle appears, then the nudging resumes. */
+  .eco-drop__bottle--hint.is-after-drop {
+    animation:
+      eco-drop-return 400ms cubic-bezier(0.16, 1, 0.3, 1) 550ms both,
+      eco-drop-hint 2.4s ease-in-out 1.6s infinite;
+  }
+
+  .eco-drop__bottle--fall {
+    animation: eco-drop-fall 520ms cubic-bezier(0.55, 0, 1, 0.45) both;
+  }
+
+  .eco-drop__slot.is-gulping {
+    animation: eco-slot-gulp 320ms ease-out 380ms;
+  }
+
+  .eco-drop__gain {
+    animation: eco-gain-rise 1.4s cubic-bezier(0.16, 1, 0.3, 1) 350ms both;
+  }
+
+  .eco-pop {
+    animation: eco-pop 380ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .eco-insert .eco-sheet__status--success {
+    animation: eco-status-pop 420ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .eco-status-check {
+    animation: eco-check-draw 420ms cubic-bezier(0.65, 0, 0.35, 1) 160ms both;
+  }
+}
+
+@keyframes eco-drop-hint {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  40%,
+  55% {
+    transform: translateY(20px);
+  }
+}
+
+@keyframes eco-drop-return {
+  from {
+    opacity: 0;
+    transform: translateY(-14px);
+  }
+}
+
+@keyframes eco-drop-fall {
+  from {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(100px);
+  }
+}
+
+@keyframes eco-slot-gulp {
+  50% {
+    transform: scale(1.06, 0.9);
+  }
+}
+
+@keyframes eco-pop {
+  from {
+    color: var(--res-green);
+    transform: scale(1.22);
+  }
+}
+
+@keyframes eco-status-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}
+
+@keyframes eco-check-draw {
+  from {
+    stroke-dashoffset: 22;
+  }
+}
+
+/* Redeem result screens use the same drawn marks and pop. */
+@media (prefers-reduced-motion: no-preference) {
+  .eco-result .eco-sheet__status--success {
+    animation: eco-status-pop 420ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+}

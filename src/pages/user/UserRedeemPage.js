@@ -357,7 +357,9 @@ export default function UserRedeemPage() {
       {step === "done" ? (
         <section className="eco-result" aria-live="polite">
           <span className="eco-sheet__status eco-sheet__status--success" aria-hidden="true">
-            ✓
+            <svg className="eco-status-icon" viewBox="0 0 24 24">
+              <path className="eco-status-check" d="M5 12.5l4.5 4.5L19 7.5" />
+            </svg>
           </span>
           <h2 className="eco-panel__title" tabIndex={-1} ref={headingRef}>
             Rice dispensed
@@ -374,7 +376,9 @@ export default function UserRedeemPage() {
       {step === "failed" ? (
         <section className="eco-result" role="alert">
           <span className="eco-sheet__status eco-sheet__status--error" aria-hidden="true">
-            !
+            <svg className="eco-status-icon" viewBox="0 0 24 24">
+              <path d="M12 7v6M12 17h.01" />
+            </svg>
           </span>
           <h2 className="eco-panel__title" tabIndex={-1} ref={headingRef}>
             Rice not confirmed
